@@ -21,9 +21,10 @@ RUN CGO_ENABLED=0 go build \
     -ldflags "-X main.version=${VERSION} -X main.commit=${COMMIT} -X main.branch=${BRANCH} -X main.buildTime=${BUILD_TIME}" \
     -o /out/address-serv ./cmd/address-serv
 
-FROM gcr.io/distroless/static-debian12
+FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /out/address-serv /address-serv
 EXPOSE 8080
+USER nonroot:nonroot
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
     CMD ["/address-serv", "healthcheck"]
 ENTRYPOINT ["/address-serv"]
