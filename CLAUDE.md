@@ -1,8 +1,45 @@
-Before any Go coding, review, debugging, troubleshooting, or setup task, load the `samber/cc-skills-golang@golang-how-to` skill first — it routes to whichever other Go skills the task needs.
-
 # address-serv
 
 An address lookup and management service: streets, house numbers and geo objects (named points such as hydrants, grouped by `group`) stored in PostgreSQL, served over a JSON HTTP API. A React admin UI is embedded in the binary and served at `/ui/`.
+
+<!-- BEGIN TMD SHARED: identical in every TMD repository's CLAUDE.md; change it in all of them at once. -->
+## TMD: shared instructions
+
+This section is the same in the CLAUDE.md of every TMD repository: the TMD root (the deployment), `api/`, `frontend/`, `Tiles/`, `address-serv/`, `address-collectors/` and `unitsServe/`. The project's own notes follow it.
+
+### Required skills
+
+- **Go** (any Go coding, review, debugging, troubleshooting or setup task): load `golang-how-to` first, which picks the other Go skills a task needs. Also load these at the start of every Go task, whether or not the task mentions them:
+  `golang-code-style`, `golang-naming`, `golang-documentation`, `golang-error-handling`, `golang-safety`, `golang-security`, `golang-testing`, `golang-modernize`, `golang-design-patterns`, `golang-data-structures`, `golang-database`, `golang-troubleshooting`, `golang-continuous-integration`.
+  They come from `samber/cc-skills-golang` (`<repo>:<skill>` where a repo vendors them in `.claude/skills/`, pinned by `skills-lock.json`).
+- **React / TypeScript** (the SPA in `frontend/`, and the UIs embedded in the tile server, address-serv and the units server under their `frontend/`): load `vercel-react-best-practices` for any React code, and `web-design-guidelines` when building or reviewing UI.
+- **Security** (a security review or audit, or a change to auth, tokens, sessions, CORS or proxy trust): load `security-audit`, in addition to `golang-security` for Go.
+
+### The stack
+
+| Directory | Repository | What |
+| --- | --- | --- |
+| `./` (TMD) | TMD | Deployment: `compose.yaml`, `.env.example`, `docs/REVERSE-PROXY.md`, `Backup.md` |
+| `api/` | TMD-API | Universam's API (Go, clean architecture, PostgreSQL) |
+| `frontend/` | TMD-SPA | Universam's SPA (Vite, React 19, TypeScript) |
+| `Tiles/` | TMD-Tiles | tileserve-go: map tiles, geo objects, layers (Go + embedded React UI) |
+| `address-serv/` | TMD-Address | Addresses, geo objects, suggestions, collectors (Go + embedded React UI) |
+| `address-collectors/` | address-collectors | Collector executables for address-serv (Go standard library only) |
+| `unitsServe/` | TMD-Units | go-unit-mangement: units, FMS status, positions (Go + embedded React UI) |
+
+Each directory is its own Git repository with its own `main`. The TMD root does not track the others (they show as untracked there), so commit in the repository you changed. How the services depend on each other is in the TMD root's `README.md`.
+
+### Working rules
+
+- Commit messages carry no `Co-Authored-By` or other Claude/AI attribution trailers.
+- Keep the docs true in the same change: this repository's `CLAUDE.md` (and any nested `CLAUDE.md`), `README.md`, `docs/` and the API spec it serves. A new or renamed environment variable, port or service URL also goes into the TMD root's `compose.yaml`, `.env.example` and `README.md`. A changed public path or header also goes into this repository's and the TMD root's `docs/REVERSE-PROXY.md`.
+- Contracts between repositories: when you change one side, check the other.
+  - Service discovery (`servicebus`, RabbitMQ topic exchange `tmd.services`) has its own copy in the API, the tile server, address-serv and the units server. OIDC back-channel logouts (`logoutbus`, fanout exchange `oidc.logout`) have one in the API, the tile server and address-serv. The copies differ in their connection code, but their wire formats must stay compatible.
+  - The SPA calls the API, address-serv (`/api/suggest/*`) and the tile server directly.
+  - Collectors implement address-serv's `docs/collectors/contract.md`.
+- Comments explain why. Don't restate names.
+- Before reporting work as done, run the repository's lint and tests (commands below). Tests that need PostgreSQL, Redis or RabbitMQ are skipped without their environment variable (in the API, without Docker, which they start containers in). Say so when they did not run.
+<!-- END TMD SHARED -->
 
 ## Layout
 
@@ -17,10 +54,10 @@ An address lookup and management service: streets, house numbers and geo objects
   - `spa/`: serves the embedded SPA with an index.html fallback.
 - `internal/store/`: GORM (pgx driver) data access, one `XStore` per resource. `migrate.go` runs `AutoMigrate` and adds raw-SQL indexes on every startup. It needs the `cube` and `earthdistance` extensions for nearest-neighbour queries via `ll_to_earth`.
 - `internal/logout/`: back-channel logouts in effect (`Service.Revoked` by `sub`/`sid`/`iat`), stored in `provider_logouts` (`store.ProviderLogoutStore`, also the outbox) and reloaded every 5 s. `internal/logoutbus/` shares them with the API and the tile server over RabbitMQ (`AMQP_URL`; fanout exchange `oidc.logout`, durable queue `oidc.logout.address`, JSON with `schema_version` 1). Its broker test runs only with `TEST_AMQP_URL`.
-- `internal/servicebus/`: service discovery over the same broker (topic exchange `tmd.services`, HMAC-signed with `SERVICE_DISCOVERY_SECRET`). address-serv announces `SERVICE_URL` and answers token requests of `SERVICE_TOKEN_CLIENTS` with `store.APITokenStore.ReplaceServiceToken` (owner `service:<client>`), wired in `cmd/address-serv/discovery.go`. The package is a verbatim copy of the tile server's (also in the API and the units server); keep all copies identical.
+- `internal/servicebus/`: service discovery over the same broker (topic exchange `tmd.services`, HMAC-signed with `SERVICE_DISCOVERY_SECRET`). address-serv announces `SERVICE_URL` and answers token requests of `SERVICE_TOKEN_CLIENTS` with `store.APITokenStore.ReplaceServiceToken` (owner `service:<client>`), wired in `cmd/address-serv/discovery.go`. The tile server, the API and the units server each keep their own copy of the package. The copies have drifted (the tile server's uses its `amqpconn`, the API's tests start a RabbitMQ container), but the wire format in `message.go` must stay compatible: port any protocol change to every copy.
 - `frontend/`: Vite + React 19 + MUI + TanStack Query + i18next (locales `en` and `de`). `frontend/embed.go` embeds `frontend/dist`. `dist/.gitkeep` keeps the embed compiling before the first build.
 - `internal/collector/`: collectors, executables in `COLLECTORS_DIR` that return addresses for the app to sync. `contract/` holds the contract types (documented in `docs/collectors/contract.md`), the rest discovers collectors and runs them as processes (Unix only). The sync itself is `store.CollectorStore.Sync`. Rows have a `collector_id`; API writes to owned rows answer 409.
-- `import/`: Python scripts that load external data (such as Bonn's open data) through `POST /api/bulk`. They need `API_TOKEN` set.
+- `import/`: leftovers from before collectors. Bonn's open data now comes from the `bonn` collector in address-collectors. `addOSMBonn.py` only compares OSM street names with the database, and it still imports the removed `bonn.py`, so it does not run as is.
 
 ## Commands
 
