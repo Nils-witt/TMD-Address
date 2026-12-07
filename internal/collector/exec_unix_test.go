@@ -119,7 +119,7 @@ func TestRunCommand_KillsProcessGroup(t *testing.T) {
 func waitGone(t *testing.T, pidFile string) {
 	t.Helper()
 
-	data, err := os.ReadFile(pidFile) //nolint:gosec // the test's own temporary file
+	data, err := os.ReadFile(pidFile)
 	if err != nil {
 		t.Fatal(err)
 	}

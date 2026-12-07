@@ -1,8 +1,24 @@
+# TMD base: build output, coverage, IDE and OS files, local config
+bin/
+dist/
+coverage.out
+*.iml
+.idea/
 .env
+node_modules/
+__pycache__/
+.DS_Store
+
+# Not needed to build the image
 .git
-.idea
+.github
+.githooks
+.claude
+.agents
+agent
+compose.yaml
+collectors
 data
-address-serv
-node_modules
-frontend/node_modules
+docs
+*.md
 frontend/dist

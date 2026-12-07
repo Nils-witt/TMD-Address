@@ -6,7 +6,7 @@ An address lookup and management service: streets, house numbers and geo objects
 
 ## TMD: shared instructions
 
-This section is the same in the CLAUDE.md of every TMD repository: the TMD root (the deployment), `api/`, `frontend/`, `Tiles/`, `address-serv/`, `address-collectors/` and `unitsServe/`. The project's own notes follow it.
+This section is the same in the CLAUDE.md of every TMD repository: the TMD root (the deployment), `kit/`, `api/`, `frontend/`, `Tiles/`, `address-serv/`, `address-collectors/` and `unitsServe/`. The project's own notes follow it.
 
 ### Required skills
 
@@ -21,6 +21,7 @@ This section is the same in the CLAUDE.md of every TMD repository: the TMD root 
 | Directory             | Repository         | What                                                                             |
 | --------------------- | ------------------ | -------------------------------------------------------------------------------- |
 | `./` (TMD)            | TMD                | Deployment: `compose.yaml`, `.env.example`, `docs/REVERSE-PROXY.md`, `Backup.md` |
+| `kit/`                | TMD-Kit            | tmd-kit: the Go packages every service shares (`nilswitt.dev/tmd-kit`)           |
 | `api/`                | TMD-API            | Universam's API (Go, clean architecture, PostgreSQL)                             |
 | `frontend/`           | TMD-SPA            | Universam's SPA (Vite, React 19, TypeScript)                                     |
 | `Tiles/`              | TMD-Tiles          | tileserve-go: map tiles, geo objects, layers (Go + embedded React UI)            |
@@ -35,7 +36,8 @@ Each directory is its own Git repository with its own `main`. The TMD root does 
 - Commit messages carry no `Co-Authored-By` or other Claude/AI attribution trailers.
 - Keep the docs true in the same change: this repository's `CLAUDE.md` (and any nested `CLAUDE.md`), `README.md`, `docs/` and the API spec it serves. A new or renamed environment variable, port or service URL also goes into the TMD root's `compose.yaml`, `.env.example` and `README.md`. A changed public path or header also goes into this repository's and the TMD root's `docs/REVERSE-PROXY.md`.
 - Contracts between repositories: when you change one side, check the other.
-  - Service discovery (`servicebus`, RabbitMQ topic exchange `tmd.services`) has its own copy in the API, the tile server, address-serv and the units server. OIDC back-channel logouts (`logoutbus`, fanout exchange `oidc.logout`) have one in the API, the tile server and address-serv. The copies differ in their connection code, but their wire formats must stay compatible.
+  - Service discovery (`servicebus`, RabbitMQ topic exchange `tmd.services`), OIDC back-channel logouts (`logoutbus`, fanout exchange `oidc.logout`) and user events (`userbus`, fanout exchange `tmd.users`) live in tmd-kit, whose contract tests pin their wire formats. Services that have not adopted tmd-kit yet keep their own copies of servicebus and logoutbus: those must stay compatible with tmd-kit's.
+  - Static API and MCP tokens (`tmd_<service>_<kind>_…`), their tables and routes come from tmd-kit `tokens`.
   - The SPA calls the API, address-serv (`/api/suggest/*`) and the tile server directly.
   - Collectors implement address-serv's `docs/collectors/contract.md`.
 - Comments explain why. Don't restate names.
@@ -59,7 +61,6 @@ Each directory is its own Git repository with its own `main`. The TMD root does 
 - `internal/servicebus/`: service discovery over the same broker (topic exchange `tmd.services`, HMAC-signed with `SERVICE_DISCOVERY_SECRET`). address-serv announces `SERVICE_URL` and answers token requests of `SERVICE_TOKEN_CLIENTS` with `store.APITokenStore.ReplaceServiceToken` (owner `service:<client>`), wired in `cmd/address-serv/discovery.go`. The tile server, the API and the units server each keep their own copy of the package. The copies have drifted (the tile server's uses its `amqpconn`, the API's tests start a RabbitMQ container), but the wire format in `message.go` must stay compatible: port any protocol change to every copy.
 - `frontend/`: Vite + React 19 + MUI + TanStack Query + i18next (locales `en` and `de`). `frontend/embed.go` embeds `frontend/dist`. `dist/.gitkeep` keeps the embed compiling before the first build.
 - `internal/collector/`: collectors, executables in `COLLECTORS_DIR` that return addresses for the app to sync. `contract/` holds the contract types (documented in `docs/collectors/contract.md`), the rest discovers collectors and runs them as processes (Unix only). The sync itself is `store.CollectorStore.Sync`. Rows have a `collector_id`; API writes to owned rows answer 409.
-- `import/`: leftovers from before collectors. Bonn's open data now comes from the `bonn` collector in address-collectors. `addOSMBonn.py` only compares OSM street names with the database, and it still imports the removed `bonn.py`, so it does not run as is.
 
 ## Commands
 
@@ -67,10 +68,12 @@ Each directory is its own Git repository with its own `main`. The TMD root does 
 # Backend
 docker compose up -d postgres           # local DB on POSTGRES_PORT (5438 in .env.example)
 cp .env.example .env                    # then set OIDC_ISSUER_URL (required)
-go run ./cmd/address-serv
-go build ./... && go test -race -shuffle=on ./...
-golangci-lint run ./cmd/... ./internal/...
-govulncheck ./cmd/... ./internal/...
+make help                               # list the targets
+make run                                # go run ./cmd/address-serv
+make test                               # go test -race -shuffle=on ./...
+make lint                               # golangci-lint (whole module) + oxlint
+make vuln                               # govulncheck
+make check                              # lint, vuln and test: what CI runs
 go mod tidy -diff                       # CI fails if go.mod isn't tidy
 
 # Frontend (run from frontend/)
@@ -80,7 +83,7 @@ npm run build                           # tsc -b && vite build, output goes to d
 npm run lint && npm run format:check    # oxlint + prettier; run `npm run format` to fix
 ```
 
-The husky pre-commit hook runs golangci-lint and govulncheck when they are installed.
+Run `make hooks` once per clone: the pre-commit hook in `.githooks/` checks hygiene and secrets, and runs `go mod tidy -diff`, the format check, golangci-lint and the short tests when Go files changed, and oxlint and Prettier when `frontend/` changed.
 
 ## Tests
 
@@ -99,6 +102,6 @@ The husky pre-commit hook runs golangci-lint and govulncheck when they are insta
 - Errors: the store returns `store.ErrNotFound` (mapped from `gorm.ErrRecordNotFound` by `notFound`). With `TranslateError: true`, constraint violations surface as `gorm.ErrDuplicatedKey` and `gorm.ErrForeignKeyViolated`; handlers map them to 404 or 409 with `writeError`. Wrap errors with `%w`.
 - `SkipDefaultTransaction` is on. Any write that needs more than one statement must run in an explicit `db.Transaction`.
 - Schema changes go into `Migrate`, which must stay idempotent (`IF NOT EXISTS`, and safe on existing databases holding data). For a new uniqueness rule, follow `migrateGeoObjectGroupNameKey`: report the conflicting rows clearly rather than failing with a terse SQL error.
-- golangci-lint is strict (`.golangci.yml`: wsl_v5, godot, funlen, gocyclo, dupl, gosec, …). Exported identifiers need doc comments that end with a period. Comments explain *why*, as the existing code does.
-- Build info (`version`, `commit`, `branch`, `buildTime`) is injected with `-ldflags -X main.…` in the Dockerfile and `.goreleaser.yml`; `internal/buildinfo` fills empty values from the embedded VCS data. `GET /api/version` serves it in the same shape as the api's.
-- Configuration comes only from environment variables. Document each new one in `.env.example` and `docker-compose.yml`.
+- golangci-lint is strict (`.golangci.yaml`, the shared TMD config: wsl_v5, godot, funlen, gocyclo, dupl, gosec, …). Exported identifiers need doc comments that end with a period. Comments explain *why*, as the existing code does.
+- Build info (`version`, `commit`, `branch`, `buildTime`) is injected with `-ldflags -X main.…` in the Makefile, the Dockerfile and `.goreleaser.yaml`; `internal/buildinfo` fills empty values from the embedded VCS data. `GET /api/version` serves it in the same shape as the api's.
+- Configuration comes only from environment variables. Document each new one in `.env.example` and `compose.yaml`.

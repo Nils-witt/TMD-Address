@@ -114,14 +114,51 @@ The settings a reverse proxy has to match (`TRUSTED_PROXIES`,
 ## Development
 
 ```sh
-go build ./... && go test -race -shuffle=on ./...
-golangci-lint run ./cmd/... ./internal/...
-govulncheck ./cmd/... ./internal/...
+make help              # list the targets
+make ui                # build the embedded UI into frontend/dist
+make build             # bin/address-serv, with whatever is in frontend/dist
+make run               # go run ./cmd/address-serv (reads .env)
+make test              # tests with -race -shuffle=on
+make cover             # coverage profile, report only
+make lint              # golangci-lint v2 (.golangci.yaml, the shared TMD config) and oxlint for the UI
+make fmt               # format Go and UI; make fmt-check fails on unformatted files
+make vuln              # govulncheck
+make check             # lint, vuln and test: what CI runs
+make docker            # build the container image
+make hooks             # enable the git pre-commit hook (once per clone)
 cd frontend && npm ci && npm run dev   # proxies /api, /ui-config, /healthz, /docs to :8080
 ```
 
 Store and API integration tests need a throwaway PostgreSQL and run only with
 `ADDRESS_SERV_TEST_DSN` set; they wipe that database.
+
+### Pre-commit hook
+
+`make hooks` points git at the versioned hooks in [`.githooks/`](.githooks/pre-commit). On every commit the hook checks
+the staged files:
+
+| Check | What it does |
+|---|---|
+| Hygiene | trailing whitespace and conflict markers, missing final newline, files over 1 MiB, YAML syntax (`tools/yamlcheck`) |
+| Secrets | rejects `.env*` (except `.env.example`) and key files. Uses [gitleaks](https://github.com/gitleaks/gitleaks) if installed, otherwise built-in patterns |
+| Go (only when Go files changed) | `go mod tidy -diff`, `golangci-lint fmt --diff`, `golangci-lint run`, `go test -short ./...` |
+| UI (only when `frontend/` changed) | oxlint, and Prettier on the staged UI files |
+
+Run the checks without committing via `./.githooks/pre-commit`, and skip them once with `git commit --no-verify`.
+
+### CI
+
+CI runs the Go tests, golangci-lint, govulncheck, the UI's format check, lint and build, and CodeQL. It also compares
+the shared section of `CLAUDE.md` with the TMD root's copy. The TMD repository is private, so the check reads it with
+the Actions secret `TMD_ROOT_TOKEN`, a fine-grained token that can only read Nils-witt/TMD's contents. Dependabot runs
+get no Actions secrets and skip the comparison.
+
+## Releasing
+
+Push a `v*` tag (for example `v1.4.0`). The Docker workflow builds the image, scans it with Trivy (fixable HIGH and
+CRITICAL findings stop it) and pushes it to `ghcr.io/nils-witt/tmd-address` with the semver tags, and `latest` unless
+the tag is a pre-release (`v1.4.0-rc.1`). Pushes to `main` publish the `main` tag. The Release workflow runs
+GoReleaser, which attaches the `address-serv` binaries for Linux and macOS to a GitHub release.
 
 ## License
 
