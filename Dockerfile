@@ -1,27 +1,32 @@
-FROM --platform=$BUILDPLATFORM node:26-alpine AS frontend
+# syntax=docker/dockerfile:1
+
+# The UI is plain JS output, so it's built once on the builder's platform.
+FROM --platform=$BUILDPLATFORM node:26-alpine AS ui
 WORKDIR /src/frontend
 COPY frontend/package.json frontend/package-lock.json ./
-RUN npm ci
+RUN --mount=type=cache,target=/root/.npm npm ci
 COPY frontend/ ./
 RUN npm run build
 
-FROM golang:1.27 AS build
+# The build stage runs natively on the builder's platform and cross-compiles
+# for the target, so multi-platform builds never compile under emulation.
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS build
 WORKDIR /src
 COPY go.mod go.sum ./
-RUN go mod download
+RUN --mount=type=cache,target=/go/pkg/mod go mod download
 COPY . .
-COPY --from=frontend /src/frontend/dist ./frontend/dist
-# Build info shown in the web UI footer and at GET /api/version; the Docker
-# workflow passes these.
-ARG VERSION=dev
-ARG COMMIT=
-ARG BRANCH=
-ARG BUILD_TIME=
-RUN CGO_ENABLED=0 go build \
-    -ldflags "-X main.version=${VERSION} -X main.commit=${COMMIT} -X main.branch=${BRANCH} -X main.buildTime=${BUILD_TIME}" \
+COPY --from=ui /src/frontend/dist ./frontend/dist
+ARG TARGETOS TARGETARCH
+# Build info shown in the web UI footer and at GET /api/version (.git is not
+# in the context); the Docker workflow passes these.
+ARG VERSION=dev COMMIT="" BRANCH="" BUILD_TIME=""
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
+    -ldflags="-s -w -X main.version=${VERSION} -X main.commit=${COMMIT} -X main.branch=${BRANCH} -X main.buildTime=${BUILD_TIME}" \
     -o /out/address-serv ./cmd/address-serv
 
-FROM gcr.io/distroless/static-debian12:nonroot
+FROM gcr.io/distroless/static-debian13:nonroot
+LABEL org.opencontainers.image.source="https://github.com/Nils-witt/TMD-Address"
 COPY --from=build /out/address-serv /address-serv
 EXPOSE 8080
 USER nonroot:nonroot

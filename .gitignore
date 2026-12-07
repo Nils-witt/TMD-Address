@@ -1,14 +1,28 @@
+# TMD base: build output, coverage, IDE and OS files, local config
+bin/
+dist/
+coverage.out
+*.iml
+.idea/
 .env
-/address-serv
+node_modules/
+__pycache__/
+.DS_Store
+
+# Test binaries
+*.test
+
+# The embedded UI's build output (make ui); dist/.gitkeep keeps the embed
+# compiling before the first build
+frontend/dist/*
+!frontend/dist/.gitkeep
+
+# Local data and the local collectors folder (see docs/collectors/contract.md)
 data/
+/collectors/
+
+# Local agent settings and skills
 .claude/
 .agents/
 agent/
-.idea/
-node_modules/
-__pycache__/
-
-
 skills-lock.json
-# Local collectors folder (see docs/collectors/contract.md)
-/collectors/

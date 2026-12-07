@@ -107,8 +107,15 @@ linters:
       - third_party$
       - testutils$
       - examples$
-      - ^agent/
     rules:
+      # G304 (file path from variable) is gosec's generic "did this string
+      # come from a variable" heuristic. In tests every path is built from
+      # t.TempDir()/literal fixture names, never from untrusted input, so
+      # the finding has no security value there.
+      - path: _test\.go
+        linters:
+          - gosec
+        text: "G304"
       # Scenario tests chain many checks in one function; their complexity
       # and length count assertions, not branches worth splitting.
       - path: _test\.go
@@ -141,7 +148,6 @@ formatters:
   enable:
     - gofmt
     - gofumpt
-
   settings:
     gofumpt:
       extra:
