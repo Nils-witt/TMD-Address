@@ -108,6 +108,13 @@ linters:
       - testutils$
       - examples$
       - ^agent/
+    rules:
+      # Scenario tests chain many checks in one function; their complexity
+      # and length count assertions, not branches worth splitting.
+      - path: _test\.go
+        linters:
+          - gocyclo
+          - funlen
 
   settings:
     dupl:
