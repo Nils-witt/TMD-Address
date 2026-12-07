@@ -4,7 +4,7 @@ go 1.27.4
 
 require (
 	github.com/MicahParks/keyfunc/v3 v3.9.2
-	github.com/coder/websocket v1.8.15
+	github.com/coder/websocket v1.8.16
 	github.com/gin-gonic/gin v1.12.0
 	github.com/goccy/go-yaml v1.19.2
 	github.com/golang-jwt/jwt/v5 v5.4.0
