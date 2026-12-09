@@ -9,14 +9,13 @@ import {
   TextField,
   Tooltip,
 } from '@mui/material';
-import CheckIcon from '@mui/icons-material/Check';
-import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import { useTranslation } from 'react-i18next';
 import type { APITokenInput, CreatedAPIToken } from '../../api/types';
 import ErrorBanner from '../../components/ErrorBanner';
 import Modal from '../../components/Modal';
 import { errorMessage } from '../../lib/errors';
 import './APITokenDialog.scss';
+import SymbolIcon from '@/components/symbols/SymbolIcon';
 
 /** Expiry choices in days; 0 means the token never expires. */
 const EXPIRY_DAYS = [30, 90, 365, 0] as const;
@@ -124,7 +123,7 @@ function CreatedToken({ token, onClose }: { token: CreatedAPIToken; onClose: () 
                     onClick={() => void copy()}
                     edge="end"
                   >
-                    {copied ? <CheckIcon /> : <ContentCopyIcon />}
+                    {copied ? <SymbolIcon name="check" /> : <SymbolIcon name="content_copy" />}
                   </IconButton>
                 </Tooltip>
               </InputAdornment>

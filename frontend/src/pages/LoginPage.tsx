@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { Navigate, useLocation } from 'react-router';
 import { Alert, Box, Button, Container, Paper, Stack, Typography } from '@mui/material';
-import LoginIcon from '@mui/icons-material/Login';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../hooks/useAuth';
 import Footer from '../components/Footer';
@@ -9,6 +8,7 @@ import LanguageSwitcher from '../components/LanguageSwitcher';
 import { errorMessage } from '../lib/errors';
 import './LoginPage.scss';
 import { ROUTES } from '../routes';
+import SymbolIcon from '@/components/symbols/SymbolIcon';
 
 export default function LoginPage() {
   const { t } = useTranslation();
@@ -55,7 +55,7 @@ export default function LoginPage() {
               variant="contained"
               fullWidth
               disabled={submitting}
-              startIcon={<LoginIcon />}
+              startIcon={<SymbolIcon name="login" />}
               onClick={() => void handleSignIn()}
             >
               {submitting ? t('login.signingIn') : t('login.signInWithSso')}

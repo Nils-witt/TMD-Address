@@ -10,12 +10,12 @@ import {
   TableRow,
   Typography,
 } from '@mui/material';
-import AddIcon from '@mui/icons-material/Add';
 import { useTranslation } from 'react-i18next';
 import RowActions from '../../components/RowActions';
 import type { GeoObject, HouseNumber } from '../../api/types';
 import { formatCoordinates, formatHouseNumber, osmUrl } from '../../lib/format';
 import './GeoObjectsTable.scss';
+import SymbolIcon from '@/components/symbols/SymbolIcon';
 
 /** The geo objects on one street. */
 export default function GeoObjectsTable({
@@ -42,7 +42,7 @@ export default function GeoObjectsTable({
         <Typography variant="h6" component="h2">
           {t('geoObjects.title', { count: geoObjects.length })}
         </Typography>
-        <Button variant="contained" startIcon={<AddIcon />} onClick={onCreate}>
+        <Button variant="contained" startIcon={<SymbolIcon name="add" />} onClick={onCreate}>
           {t('geoObjects.newGeoObject')}
         </Button>
       </div>

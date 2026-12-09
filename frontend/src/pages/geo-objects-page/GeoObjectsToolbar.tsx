@@ -1,9 +1,8 @@
 import { Autocomplete, Button, TextField } from '@mui/material';
-import AddIcon from '@mui/icons-material/Add';
-import DeleteIcon from '@mui/icons-material/Delete';
 import { useTranslation } from 'react-i18next';
 import { useGeoObjectGroups } from '../../hooks/useGeoObjects';
 import './GeoObjectsToolbar.scss';
+import SymbolIcon from '@/components/symbols/SymbolIcon';
 
 export default function GeoObjectsToolbar({
   name,
@@ -47,13 +46,13 @@ export default function GeoObjectsToolbar({
           <Button
             variant="outlined"
             color="error"
-            startIcon={<DeleteIcon />}
+            startIcon={<SymbolIcon name="delete" />}
             onClick={onDeleteSelected}
           >
             {t('geoObjects.deleteSelected', { count: selectedCount })}
           </Button>
         )}
-        <Button variant="contained" startIcon={<AddIcon />} onClick={onCreate}>
+        <Button variant="contained" startIcon={<SymbolIcon name="add" />} onClick={onCreate}>
           {t('geoObjects.newGeoObject')}
         </Button>
       </div>

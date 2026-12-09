@@ -1,8 +1,7 @@
 import { IconButton, Tooltip } from '@mui/material';
-import DeleteIcon from '@mui/icons-material/Delete';
-import EditIcon from '@mui/icons-material/Edit';
 import { useTranslation } from 'react-i18next';
 import CollectorChip from './CollectorChip';
+import SymbolIcon from '@/components/symbols/SymbolIcon';
 
 /** A table row's edit and delete buttons; for a row a collector owns, which
  * can't be changed here, a chip naming the collector instead. */
@@ -21,12 +20,12 @@ export default function RowActions({
     <>
       <Tooltip title={t('common.edit')}>
         <IconButton size="small" onClick={onEdit}>
-          <EditIcon fontSize="small" />
+          <SymbolIcon name="edit" fontSize="small" />
         </IconButton>
       </Tooltip>
       <Tooltip title={t('common.delete')}>
         <IconButton size="small" color="error" onClick={onDelete}>
-          <DeleteIcon fontSize="small" />
+          <SymbolIcon name="delete" fontSize="small" />
         </IconButton>
       </Tooltip>
     </>

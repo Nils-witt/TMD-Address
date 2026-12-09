@@ -1,9 +1,8 @@
 import { useState, type MouseEvent } from 'react';
 import { IconButton, ListItemIcon, ListItemText, Menu, MenuItem, Tooltip } from '@mui/material';
-import CheckIcon from '@mui/icons-material/Check';
-import TranslateIcon from '@mui/icons-material/Translate';
 import { useTranslation } from 'react-i18next';
 import { SUPPORTED_LANGUAGES, type SupportedLanguage } from '../i18n/config';
+import SymbolIcon from '@/components/symbols/SymbolIcon';
 
 const LANGUAGE_LABEL_KEYS: Record<SupportedLanguage, string> = {
   en: 'languageSwitcher.english',
@@ -37,7 +36,7 @@ export default function LanguageSwitcher() {
           aria-label={t('languageSwitcher.label')}
           color="inherit"
         >
-          <TranslateIcon />
+          <SymbolIcon name="translate" />
         </IconButton>
       </Tooltip>
       <Menu id="language-menu" anchorEl={anchorEl} open={Boolean(anchorEl)} onClose={handleClose}>
@@ -49,7 +48,7 @@ export default function LanguageSwitcher() {
           >
             {language === currentLanguage && (
               <ListItemIcon>
-                <CheckIcon fontSize="small" />
+                <SymbolIcon name="check" fontSize="small" />
               </ListItemIcon>
             )}
             <ListItemText inset={language !== currentLanguage}>

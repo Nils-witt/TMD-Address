@@ -17,9 +17,9 @@ import LanguageSwitcher from './LanguageSwitcher.tsx';
 import { useAuth } from '../hooks/useAuth.ts';
 import { useCollectorAccess } from '../hooks/useCollectors.ts';
 import './BaseLayout.scss';
-import MenuIcon from '@mui/icons-material/Menu';
 import { useState, type MouseEvent } from 'react';
 import { ROUTES } from '../routes.ts';
+import SymbolIcon from '@/components/symbols/SymbolIcon';
 
 export default function BaseLayout() {
   const { t } = useTranslation();
@@ -71,7 +71,7 @@ export default function BaseLayout() {
                 onClick={handleOpenNavMenu}
                 color="inherit"
               >
-                <MenuIcon />
+                <SymbolIcon name="menu" />
               </IconButton>
               <Menu
                 id="nav-menu"

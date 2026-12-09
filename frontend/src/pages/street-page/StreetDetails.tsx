@@ -1,11 +1,10 @@
 import { Button, Link, Paper, Stack, Typography } from '@mui/material';
-import DeleteIcon from '@mui/icons-material/Delete';
-import EditIcon from '@mui/icons-material/Edit';
 import { useTranslation } from 'react-i18next';
 import type { Street } from '../../api/types';
 import { formatCoordinates, osmUrl } from '../../lib/format';
 import CollectorChip from '../../components/CollectorChip';
 import './StreetDetails.scss';
+import SymbolIcon from '@/components/symbols/SymbolIcon';
 
 export default function StreetDetails({
   street,
@@ -43,10 +42,15 @@ export default function StreetDetails({
           <CollectorChip collectorId={street.collectorId} />
         ) : (
           <>
-            <Button variant="outlined" startIcon={<EditIcon />} onClick={onEdit}>
+            <Button variant="outlined" startIcon={<SymbolIcon name="edit" />} onClick={onEdit}>
               {t('common.edit')}
             </Button>
-            <Button variant="outlined" color="error" startIcon={<DeleteIcon />} onClick={onDelete}>
+            <Button
+              variant="outlined"
+              color="error"
+              startIcon={<SymbolIcon name="delete" />}
+              onClick={onDelete}
+            >
               {t('common.delete')}
             </Button>
           </>

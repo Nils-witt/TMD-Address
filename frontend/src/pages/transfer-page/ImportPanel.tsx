@@ -9,7 +9,6 @@ import {
   RadioGroup,
   Typography,
 } from '@mui/material';
-import UploadFileIcon from '@mui/icons-material/UploadFile';
 import { useTranslation } from 'react-i18next';
 import type { ImportMode, ImportResult } from '../../api/types';
 import ErrorBanner from '../../components/ErrorBanner';
@@ -24,6 +23,7 @@ import { useConfirm } from '../../hooks/useConfirm';
 import { useTransfer } from '../../hooks/useTransfer';
 import { errorMessage } from '../../lib/errors';
 import ImportResultTable from './ImportResultTable';
+import SymbolIcon from '@/components/symbols/SymbolIcon';
 
 export default function ImportPanel({ collectorOptions }: { collectorOptions: string[] }) {
   const { t } = useTranslation();
@@ -80,7 +80,12 @@ export default function ImportPanel({ collectorOptions }: { collectorOptions: st
       </div>
       <ErrorBanner message={error} />
       <div className="transfer-panel__actions">
-        <Button component="label" variant="outlined" startIcon={<UploadFileIcon />} disabled={busy}>
+        <Button
+          component="label"
+          variant="outlined"
+          startIcon={<SymbolIcon name="upload_file" />}
+          disabled={busy}
+        >
           {t('transfer.chooseFile')}
           <input
             type="file"

@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { Button, Paper, Typography } from '@mui/material';
-import DownloadIcon from '@mui/icons-material/Download';
 import { useTranslation } from 'react-i18next';
 import ErrorBanner from '../../components/ErrorBanner';
 import SourceFilterFields from '../../features/transfer/SourceFilterFields';
@@ -12,6 +11,7 @@ import {
 } from '../../features/transfer/sourceSelection';
 import { useTransfer } from '../../hooks/useTransfer';
 import { errorMessage } from '../../lib/errors';
+import SymbolIcon from '@/components/symbols/SymbolIcon';
 
 export default function ExportPanel({ collectorOptions }: { collectorOptions: string[] }) {
   const { t } = useTranslation();
@@ -53,7 +53,7 @@ export default function ExportPanel({ collectorOptions }: { collectorOptions: st
       <div className="transfer-panel__actions">
         <Button
           variant="contained"
-          startIcon={<DownloadIcon />}
+          startIcon={<SymbolIcon name="download" />}
           disabled={exporting || !isSourceSelectionValid(selection)}
           onClick={() => void onExport()}
         >

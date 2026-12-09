@@ -10,7 +10,6 @@ import {
   TableRow,
   Typography,
 } from '@mui/material';
-import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import {
@@ -26,6 +25,7 @@ import { useCollectorRun, useCollectorRuns } from '../../hooks/useCollectors';
 import { formatDateTime } from '../../lib/format';
 import { runStatusColor, totals } from './collectorFormat';
 import './CollectorRunsDialog.scss';
+import SymbolIcon from '@/components/symbols/SymbolIcon';
 
 const STAT_KEYS: (keyof EntityStats)[] = [
   'created',
@@ -261,7 +261,11 @@ export default function CollectorRunsDialog({
       onClose={onClose}
       headerExtra={
         runId && (
-          <Button size="small" startIcon={<ArrowBackIcon />} onClick={() => setRunId(null)}>
+          <Button
+            size="small"
+            startIcon={<SymbolIcon name="arrow_back" />}
+            onClick={() => setRunId(null)}
+          >
             {t('collectors.allRuns')}
           </Button>
         )

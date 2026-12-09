@@ -10,12 +10,12 @@ import {
   TableRow,
   Typography,
 } from '@mui/material';
-import AddIcon from '@mui/icons-material/Add';
 import { useTranslation } from 'react-i18next';
 import RowActions from '../../components/RowActions';
 import type { HouseNumber } from '../../api/types';
 import { formatCoordinates, formatHouseNumber, osmUrl } from '../../lib/format';
 import './HouseNumbersTable.scss';
+import SymbolIcon from '@/components/symbols/SymbolIcon';
 
 export default function HouseNumbersTable({
   houseNumbers,
@@ -38,7 +38,7 @@ export default function HouseNumbersTable({
         <Typography variant="h6" component="h2">
           {t('houseNumbers.title', { count: houseNumbers.length })}
         </Typography>
-        <Button variant="contained" startIcon={<AddIcon />} onClick={onCreate}>
+        <Button variant="contained" startIcon={<SymbolIcon name="add" />} onClick={onCreate}>
           {t('houseNumbers.newHouseNumber')}
         </Button>
       </div>

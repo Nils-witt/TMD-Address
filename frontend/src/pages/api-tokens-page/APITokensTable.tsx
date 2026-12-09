@@ -13,12 +13,11 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import AddIcon from '@mui/icons-material/Add';
-import DeleteIcon from '@mui/icons-material/Delete';
 import { useTranslation } from 'react-i18next';
 import type { APIToken } from '../../api/types';
 import { formatDateTime } from '../../lib/format';
 import './APITokensTable.scss';
+import SymbolIcon from '@/components/symbols/SymbolIcon';
 
 export default function APITokensTable({
   tokens,
@@ -47,7 +46,7 @@ export default function APITokensTable({
             {t('apiTokens.intro')}
           </Typography>
         </div>
-        <Button variant="contained" startIcon={<AddIcon />} onClick={onCreate}>
+        <Button variant="contained" startIcon={<SymbolIcon name="add" />} onClick={onCreate}>
           {t('apiTokens.newToken')}
         </Button>
       </div>
@@ -89,7 +88,7 @@ export default function APITokensTable({
                   <TableCell align="right">
                     <Tooltip title={t('apiTokens.revoke')}>
                       <IconButton size="small" color="error" onClick={() => onRevoke(token)}>
-                        <DeleteIcon fontSize="small" />
+                        <SymbolIcon name="delete" fontSize="small" />
                       </IconButton>
                     </Tooltip>
                   </TableCell>

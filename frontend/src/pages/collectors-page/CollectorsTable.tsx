@@ -12,13 +12,6 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import DeleteIcon from '@mui/icons-material/Delete';
-import HistoryIcon from '@mui/icons-material/History';
-import PlayArrowIcon from '@mui/icons-material/PlayArrow';
-import RefreshIcon from '@mui/icons-material/Refresh';
-import ScheduleIcon from '@mui/icons-material/Schedule';
-import SettingsIcon from '@mui/icons-material/Settings';
-import StopIcon from '@mui/icons-material/Stop';
 import { useTranslation } from 'react-i18next';
 import type { Collector } from '../../api/types';
 import {
@@ -29,6 +22,7 @@ import {
 import { formatDateTime } from '../../lib/format';
 import { localized } from '../../lib/localized';
 import './CollectorsTable.scss';
+import SymbolIcon from '@/components/symbols/SymbolIcon';
 
 function LastRun({ collector }: { collector: Collector }) {
   const { t, i18n } = useTranslation();
@@ -113,7 +107,7 @@ export default function CollectorsTable({
         </div>
         <Button
           variant="outlined"
-          startIcon={<RefreshIcon />}
+          startIcon={<SymbolIcon name="refresh" />}
           onClick={onReload}
           disabled={reloading}
         >
@@ -165,7 +159,7 @@ export default function CollectorsTable({
                     {running ? (
                       <Tooltip title={t('collectors.cancel')}>
                         <IconButton size="small" color="warning" onClick={() => onCancel(c)}>
-                          <StopIcon fontSize="small" />
+                          <SymbolIcon name="stop" fontSize="small" />
                         </IconButton>
                       </Tooltip>
                     ) : (
@@ -177,7 +171,7 @@ export default function CollectorsTable({
                             disabled={c.status !== 'ok'}
                             onClick={() => onRun(c)}
                           >
-                            <PlayArrowIcon fontSize="small" />
+                            <SymbolIcon name="play_arrow" fontSize="small" />
                           </IconButton>
                         </span>
                       </Tooltip>
@@ -189,18 +183,18 @@ export default function CollectorsTable({
                           disabled={c.settingsSchema.length === 0}
                           onClick={() => onSettings(c)}
                         >
-                          <SettingsIcon fontSize="small" />
+                          <SymbolIcon name="settings" fontSize="small" />
                         </IconButton>
                       </span>
                     </Tooltip>
                     <Tooltip title={t('collectors.schedule')}>
                       <IconButton size="small" onClick={() => onSchedule(c)}>
-                        <ScheduleIcon fontSize="small" />
+                        <SymbolIcon name="schedule" fontSize="small" />
                       </IconButton>
                     </Tooltip>
                     <Tooltip title={t('collectors.history')}>
                       <IconButton size="small" onClick={() => onHistory(c)}>
-                        <HistoryIcon fontSize="small" />
+                        <SymbolIcon name="history" fontSize="small" />
                       </IconButton>
                     </Tooltip>
                     {c.status !== 'ok' && (
@@ -212,7 +206,7 @@ export default function CollectorsTable({
                             disabled={running}
                             onClick={() => onDelete(c)}
                           >
-                            <DeleteIcon fontSize="small" />
+                            <SymbolIcon name="delete" fontSize="small" />
                           </IconButton>
                         </span>
                       </Tooltip>

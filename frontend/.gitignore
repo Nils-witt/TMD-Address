@@ -11,3 +11,6 @@ dist-ssr
 # The build; dist/.gitkeep keeps the Go embed compiling before the first one
 dist/*
 !dist/.gitkeep
+
+# The icon font, subset from node_modules by scripts/subset-icon-font.mjs
+src/styles/generated/
