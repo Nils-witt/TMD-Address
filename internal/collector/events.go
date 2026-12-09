@@ -3,7 +3,7 @@ package collector
 import (
 	"sync"
 
-	"nilswitt.dev/tmd-address/internal/store"
+	"nilswitt.dev/tmd-address/internal/domain"
 )
 
 // eventBuffer is how many run updates a subscriber may fall behind by before
@@ -16,17 +16,17 @@ const eventBuffer = 32
 // it is expected to reconnect and reload what it shows.
 type broadcaster struct {
 	mu   sync.Mutex
-	subs map[chan store.CollectorRun]struct{}
+	subs map[chan domain.CollectorRun]struct{}
 }
 
 func newBroadcaster() *broadcaster {
-	return &broadcaster{subs: map[chan store.CollectorRun]struct{}{}}
+	return &broadcaster{subs: map[chan domain.CollectorRun]struct{}{}}
 }
 
 // subscribe returns a channel of run updates and a func that ends the
 // subscription. The channel is closed once it ends, or once it fell behind.
-func (b *broadcaster) subscribe() (updates <-chan store.CollectorRun, unsubscribe func()) {
-	ch := make(chan store.CollectorRun, eventBuffer)
+func (b *broadcaster) subscribe() (updates <-chan domain.CollectorRun, unsubscribe func()) {
+	ch := make(chan domain.CollectorRun, eventBuffer)
 
 	b.mu.Lock()
 	b.subs[ch] = struct{}{}
@@ -41,7 +41,7 @@ func (b *broadcaster) subscribe() (updates <-chan store.CollectorRun, unsubscrib
 }
 
 // publish sends run, without its issues and log, to every subscriber.
-func (b *broadcaster) publish(run store.CollectorRun) {
+func (b *broadcaster) publish(run domain.CollectorRun) {
 	run.Issues, run.Log = nil, ""
 
 	b.mu.Lock()
@@ -57,7 +57,7 @@ func (b *broadcaster) publish(run store.CollectorRun) {
 }
 
 // drop ends a subscription once; b.mu must be held.
-func (b *broadcaster) drop(ch chan store.CollectorRun) {
+func (b *broadcaster) drop(ch chan domain.CollectorRun) {
 	if _, ok := b.subs[ch]; ok {
 		delete(b.subs, ch)
 		close(ch)

@@ -3,20 +3,22 @@ package store
 import (
 	"slices"
 
+	"nilswitt.dev/tmd-address/internal/domain"
+
 	"github.com/google/uuid"
 
-	"nilswitt.dev/tmd-address/internal/collector/contract"
+	"nilswitt.dev/tmd-address/internal/domain/contract"
 )
 
 // streetIndex finds streets by ID, external ID and natural key.
 type streetIndex struct {
-	byID  map[uuid.UUID]*Street
-	byExt map[string]*Street
-	byKey map[contract.StreetKey]*Street
+	byID  map[uuid.UUID]*domain.Street
+	byExt map[string]*domain.Street
+	byKey map[contract.StreetKey]*domain.Street
 }
 
-func newStreetIndex(rows []Street) *streetIndex {
-	ix := &streetIndex{byID: map[uuid.UUID]*Street{}, byExt: map[string]*Street{}, byKey: map[contract.StreetKey]*Street{}}
+func newStreetIndex(rows []domain.Street) *streetIndex {
+	ix := &streetIndex{byID: map[uuid.UUID]*domain.Street{}, byExt: map[string]*domain.Street{}, byKey: map[contract.StreetKey]*domain.Street{}}
 	for i := range rows {
 		ix.add(&rows[i])
 	}
@@ -24,7 +26,7 @@ func newStreetIndex(rows []Street) *streetIndex {
 	return ix
 }
 
-func (ix *streetIndex) add(st *Street) {
+func (ix *streetIndex) add(st *domain.Street) {
 	ix.byID[st.ID] = st
 	ix.byKey[streetKeyOf(st)] = st
 
@@ -33,7 +35,7 @@ func (ix *streetIndex) add(st *Street) {
 	}
 }
 
-func (ix *streetIndex) remove(st *Street) {
+func (ix *streetIndex) remove(st *domain.Street) {
 	delete(ix.byID, st.ID)
 	delete(ix.byKey, streetKeyOf(st))
 
@@ -42,7 +44,7 @@ func (ix *streetIndex) remove(st *Street) {
 	}
 }
 
-func streetKeyOf(st *Street) contract.StreetKey {
+func streetKeyOf(st *domain.Street) contract.StreetKey {
 	return contract.StreetKey{Name: st.Name, District: st.District, City: st.City, Country: st.Country}
 }
 
@@ -50,7 +52,7 @@ func streetKeyOf(st *Street) contract.StreetKey {
 // collector, updating it, or creates it. Streets owned by others are
 // conflicts, which skip the street with all its addresses.
 func (s *syncer) syncStreets(groups []*streetGroup) error {
-	owned, err := queryAll[Street](s.ctx, s.tx, "SELECT "+streetColumns+" FROM streets WHERE collector_id = $1", s.collectorID)
+	owned, err := queryAll[domain.Street](s.ctx, s.tx, "SELECT "+streetColumns+" FROM streets WHERE collector_id = $1", s.collectorID)
 	if err != nil {
 		return err
 	}
@@ -112,7 +114,7 @@ func (s *syncer) loadForeignStreets(groups []*streetGroup) (*streetIndex, error)
 		}
 	}
 
-	var rows []Street
+	var rows []domain.Street
 	if err := findIn(s.ctx, s.tx, &rows, "SELECT "+streetColumns+" FROM streets", "(name, district, city, country)", keys, foreign, s.collectorID); err != nil {
 		return nil, err
 	}
@@ -128,7 +130,7 @@ func (s *syncer) loadForeignStreets(groups []*streetGroup) (*streetIndex, error)
 // then by natural key. It returns no street for a new one, and a reason and
 // the conflicting row, if any, when g can't be synced; target is then the
 // collector's street that g still names, if any.
-func (s *syncer) matchStreet(g *streetGroup, foreignStreets *streetIndex) (target, conflict *Street, reason string) {
+func (s *syncer) matchStreet(g *streetGroup, foreignStreets *streetIndex) (target, conflict *domain.Street, reason string) {
 	if g.externalID != nil {
 		target = s.ownedStreets.byExt[*g.externalID]
 		if f := foreignStreets.byExt[*g.externalID]; target == nil && f != nil {
@@ -162,7 +164,7 @@ func (s *syncer) matchStreet(g *streetGroup, foreignStreets *streetIndex) (targe
 
 // checkRename reports why target can't take key as its new name, if it
 // can't.
-func (s *syncer) checkRename(target *Street, key contract.StreetKey, foreignStreets *streetIndex) (*Street, string) {
+func (s *syncer) checkRename(target *domain.Street, key contract.StreetKey, foreignStreets *streetIndex) (*domain.Street, string) {
 	if streetKeyOf(target) == key {
 		return nil, ""
 	}
@@ -178,12 +180,12 @@ func (s *syncer) checkRename(target *Street, key contract.StreetKey, foreignStre
 	return nil, ""
 }
 
-func (s *syncer) conflictStreet(g *streetGroup, row *Street, reason string) {
+func (s *syncer) conflictStreet(g *streetGroup, row *domain.Street, reason string) {
 	g.skip = true
 	s.stats.Streets.Conflicts++
 	s.stats.HouseNumbers.Skipped += len(g.addresses)
 
-	issue := SyncIssue{Kind: IssueConflict, Entity: EntityStreet, Key: describeStreet(g.key), Reason: reason}
+	issue := domain.SyncIssue{Kind: domain.IssueConflict, Entity: domain.EntityStreet, Key: describeStreet(g.key), Reason: reason}
 	if row != nil {
 		issue.RowID = &row.ID
 	}
@@ -192,7 +194,7 @@ func (s *syncer) conflictStreet(g *streetGroup, row *Street, reason string) {
 }
 
 // updateStreet makes target match g.
-func (s *syncer) updateStreet(target *Street, g *streetGroup) error {
+func (s *syncer) updateStreet(target *domain.Street, g *streetGroup) error {
 	lat, lon := medoid(g.addresses)
 	changes := map[string]any{}
 
@@ -235,11 +237,11 @@ func (s *syncer) insertStreets(groups []*streetGroup) error {
 		return nil
 	}
 
-	rows := make([]Street, len(groups))
+	rows := make([]domain.Street, len(groups))
 
 	for i, g := range groups {
 		lat, lon := medoid(g.addresses)
-		rows[i] = Street{
+		rows[i] = domain.Street{
 			Name: g.key.Name, District: g.key.District, City: g.key.City, Country: g.key.Country,
 			Latitude: lat, Longitude: lon, CollectorID: &s.collectorID, ExternalID: g.externalID,
 		}
@@ -294,8 +296,8 @@ func (s *syncer) removeStaleStreets() error {
 		if held[id] || heldByGeo[id] {
 			released = append(released, id)
 			st := s.ownedStreets.byID[id]
-			s.issues.add(SyncIssue{
-				Kind: IssueReleased, Entity: EntityStreet, Key: describeStreet(streetKeyOf(st)), RowID: &st.ID,
+			s.issues.add(domain.SyncIssue{
+				Kind: domain.IssueReleased, Entity: domain.EntityStreet, Key: describeStreet(streetKeyOf(st)), RowID: &st.ID,
 				Reason: "no longer returned, but other rows are on it; it is now a manual street",
 			})
 		} else {

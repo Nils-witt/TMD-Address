@@ -5,6 +5,8 @@ import (
 	"errors"
 	"net/http"
 
+	"nilswitt.dev/tmd-address/internal/domain"
+
 	"github.com/gin-gonic/gin"
 
 	"nilswitt.dev/tmd-address/internal/store"
@@ -22,7 +24,7 @@ func registerStreetRoutes(rg gin.IRouter, streets *store.StreetStore) {
 
 func handleCreateStreet(streets *store.StreetStore) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		var s store.Street
+		var s domain.Street
 		if err := json.NewDecoder(c.Request.Body).Decode(&s); err != nil {
 			writeError(c, http.StatusBadRequest, "invalid JSON body")
 			return
@@ -34,7 +36,7 @@ func handleCreateStreet(streets *store.StreetStore) gin.HandlerFunc {
 		}
 
 		created, err := streets.Create(c.Request.Context(), s)
-		if errors.Is(err, store.ErrStreetAlreadyExists) {
+		if errors.Is(err, domain.ErrStreetAlreadyExists) {
 			writeError(c, http.StatusConflict, err.Error())
 			return
 		}
@@ -51,7 +53,7 @@ func handleCreateStreet(streets *store.StreetStore) gin.HandlerFunc {
 func handleListStreets(streets *store.StreetStore) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		query := c.Request.URL.Query()
-		filter := store.StreetFilter{
+		filter := domain.StreetFilter{
 			City:     query.Get("city"),
 			District: query.Get("district"),
 			Name:     query.Get("name"),
@@ -83,7 +85,7 @@ func handleListCities(streets *store.StreetStore) gin.HandlerFunc {
 func handleListDistricts(streets *store.StreetStore) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		query := c.Request.URL.Query()
-		filter := store.DistrictFilter{
+		filter := domain.DistrictFilter{
 			Name: query.Get("name"),
 			City: query.Get("city"),
 		}
@@ -108,7 +110,7 @@ func handleGetStreet(streets *store.StreetStore) gin.HandlerFunc {
 		}
 
 		s, err := streets.Get(c.Request.Context(), id)
-		if errors.Is(err, store.ErrNotFound) {
+		if errors.Is(err, domain.ErrNotFound) {
 			writeError(c, http.StatusNotFound, "street not found")
 			return
 		}
@@ -130,7 +132,7 @@ func handleUpdateStreet(streets *store.StreetStore) gin.HandlerFunc {
 			return
 		}
 
-		var s store.Street
+		var s domain.Street
 		if err := json.NewDecoder(c.Request.Body).Decode(&s); err != nil {
 			writeError(c, http.StatusBadRequest, "invalid JSON body")
 			return
@@ -142,12 +144,12 @@ func handleUpdateStreet(streets *store.StreetStore) gin.HandlerFunc {
 		}
 
 		updated, err := streets.Update(c.Request.Context(), id, s)
-		if errors.Is(err, store.ErrStreetAlreadyExists) || errors.Is(err, store.ErrOwnedByCollector) {
+		if errors.Is(err, domain.ErrStreetAlreadyExists) || errors.Is(err, domain.ErrOwnedByCollector) {
 			writeError(c, http.StatusConflict, err.Error())
 			return
 		}
 
-		if errors.Is(err, store.ErrNotFound) {
+		if errors.Is(err, domain.ErrNotFound) {
 			writeError(c, http.StatusNotFound, "street not found")
 			return
 		}
@@ -171,12 +173,12 @@ func handleDeleteStreet(streets *store.StreetStore) gin.HandlerFunc {
 		}
 
 		err = streets.Delete(c.Request.Context(), id)
-		if errors.Is(err, store.ErrNotFound) {
+		if errors.Is(err, domain.ErrNotFound) {
 			writeError(c, http.StatusNotFound, "street not found")
 			return
 		}
 
-		if errors.Is(err, store.ErrOwnedByCollector) {
+		if errors.Is(err, domain.ErrOwnedByCollector) {
 			writeError(c, http.StatusConflict, err.Error())
 			return
 		}

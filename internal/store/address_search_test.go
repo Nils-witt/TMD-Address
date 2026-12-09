@@ -3,6 +3,8 @@ package store
 import (
 	"testing"
 
+	"nilswitt.dev/tmd-address/internal/domain"
+
 	"github.com/google/uuid"
 )
 
@@ -47,7 +49,7 @@ func TestHouseNumberStore_SearchAddresses(t *testing.T) {
 
 	db := openBenchDB(t)
 	tag := uuid.NewString()
-	createBulk(t, db, []BulkStreetInput{
+	createBulk(t, db, []domain.BulkStreetInput{
 		bulkStreet("Search "+tag, 1, 2, 12),
 	})
 	houseNumbers := NewHouseNumberStore(db)

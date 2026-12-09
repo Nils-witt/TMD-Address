@@ -7,12 +7,14 @@ import (
 	"strconv"
 	"time"
 
+	"nilswitt.dev/tmd-address/internal/domain"
+
 	"github.com/gin-gonic/gin"
 
 	"github.com/google/uuid"
 
 	"nilswitt.dev/tmd-address/internal/collector"
-	"nilswitt.dev/tmd-address/internal/collector/contract"
+	"nilswitt.dev/tmd-address/internal/domain/contract"
 	"nilswitt.dev/tmd-address/internal/store"
 )
 
@@ -55,16 +57,16 @@ func registerCollectorRoutes(rg gin.IRouter, cfg CollectorConfig) {
 // collectorView is a collector as the API shows it: settings without the
 // values of secrets, which only say whether they are set.
 type collectorView struct {
-	store.Collector
+	domain.Collector
 
 	Settings   map[string]json.RawMessage `json:"settings"`
 	SecretsSet []string                   `json:"secretsSet"`
-	LastRun    *store.CollectorRun        `json:"lastRun,omitempty"`
+	LastRun    *domain.CollectorRun       `json:"lastRun,omitempty"`
 	// NextRunAt is when the schedule next starts a run.
 	NextRunAt *time.Time `json:"nextRunAt,omitempty"`
 }
 
-func newCollectorView(c store.Collector, lastRun *store.CollectorRun) collectorView {
+func newCollectorView(c domain.Collector, lastRun *domain.CollectorRun) collectorView {
 	v := collectorView{
 		Collector: c, Settings: map[string]json.RawMessage{}, SecretsSet: []string{}, LastRun: lastRun,
 	}
@@ -88,7 +90,7 @@ func newCollectorView(c store.Collector, lastRun *store.CollectorRun) collectorV
 	return v
 }
 
-func writeCollectorList(c *gin.Context, cs *store.CollectorStore, collectors []store.Collector) {
+func writeCollectorList(c *gin.Context, cs *store.CollectorStore, collectors []domain.Collector) {
 	lastRuns, err := cs.LastRuns(c.Request.Context())
 	if err != nil {
 		writeError(c, http.StatusInternalServerError, err.Error())
@@ -98,7 +100,7 @@ func writeCollectorList(c *gin.Context, cs *store.CollectorStore, collectors []s
 	views := make([]collectorView, len(collectors))
 
 	for i, c := range collectors {
-		var last *store.CollectorRun
+		var last *domain.CollectorRun
 		if run, ok := lastRuns[c.ID]; ok {
 			last = &run
 		}
@@ -136,8 +138,8 @@ func handleReloadCollectors(cfg CollectorConfig) gin.HandlerFunc {
 }
 
 // writeCollector writes the collector with the given ID, or a 404.
-func writeCollector(c *gin.Context, cs *store.CollectorStore, col store.Collector, err error) {
-	if errors.Is(err, store.ErrNotFound) {
+func writeCollector(c *gin.Context, cs *store.CollectorStore, col domain.Collector, err error) {
+	if errors.Is(err, domain.ErrNotFound) {
 		writeError(c, http.StatusNotFound, "collector not found")
 		return
 	}
@@ -153,7 +155,7 @@ func writeCollector(c *gin.Context, cs *store.CollectorStore, col store.Collecto
 		return
 	}
 
-	var last *store.CollectorRun
+	var last *domain.CollectorRun
 	if run, ok := lastRuns[col.ID]; ok {
 		last = &run
 	}
@@ -170,14 +172,14 @@ func handleGetCollector(cs *store.CollectorStore) gin.HandlerFunc {
 
 func handleUpdateCollectorSettings(cs *store.CollectorStore) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		var input store.SettingsInput
+		var input domain.SettingsInput
 		if err := json.NewDecoder(c.Request.Body).Decode(&input); err != nil || input == nil {
 			writeError(c, http.StatusBadRequest, "body must be a JSON object of settings")
 			return
 		}
 
 		col, err := cs.UpdateSettings(c.Request.Context(), c.Param("id"), input)
-		if errors.Is(err, store.ErrInvalidSettings) {
+		if errors.Is(err, domain.ErrInvalidSettings) {
 			writeError(c, http.StatusBadRequest, err.Error())
 			return
 		}
@@ -200,7 +202,7 @@ func handleUpdateCollectorSchedule(cs *store.CollectorStore) gin.HandlerFunc {
 		}
 
 		col, err := cs.UpdateSchedule(c.Request.Context(), c.Param("id"), *input.Schedule)
-		if errors.Is(err, store.ErrInvalidSchedule) {
+		if errors.Is(err, domain.ErrInvalidSchedule) {
 			writeError(c, http.StatusBadRequest, err.Error())
 			return
 		}
@@ -220,9 +222,9 @@ func handleDeleteCollector(cs *store.CollectorStore) gin.HandlerFunc {
 		err = cs.Delete(c.Request.Context(), c.Param("id"), deleteData)
 
 		switch {
-		case errors.Is(err, store.ErrNotFound):
+		case errors.Is(err, domain.ErrNotFound):
 			writeError(c, http.StatusNotFound, "collector not found")
-		case errors.Is(err, store.ErrCollectorAvailable), errors.Is(err, store.ErrRunActive):
+		case errors.Is(err, domain.ErrCollectorAvailable), errors.Is(err, domain.ErrRunActive):
 			writeError(c, http.StatusConflict, err.Error())
 		case err != nil:
 			writeError(c, http.StatusInternalServerError, err.Error())
@@ -241,11 +243,11 @@ func handleStartRun(runner *collector.Runner) gin.HandlerFunc {
 		var missing *collector.MissingSettingsError
 
 		switch {
-		case errors.Is(err, store.ErrNotFound):
+		case errors.Is(err, domain.ErrNotFound):
 			writeError(c, http.StatusNotFound, "collector not found")
 		case errors.As(err, &missing):
 			writeError(c, http.StatusBadRequest, err.Error())
-		case errors.Is(err, collector.ErrUnavailable), errors.Is(err, store.ErrRunActive):
+		case errors.Is(err, collector.ErrUnavailable), errors.Is(err, domain.ErrRunActive):
 			writeError(c, http.StatusConflict, err.Error())
 		case err != nil:
 			writeError(c, http.StatusInternalServerError, err.Error())
@@ -264,7 +266,7 @@ func handleListRuns(cs *store.CollectorStore) gin.HandlerFunc {
 		}
 
 		id := c.Param("id")
-		if _, err := cs.Get(c.Request.Context(), id); errors.Is(err, store.ErrNotFound) {
+		if _, err := cs.Get(c.Request.Context(), id); errors.Is(err, domain.ErrNotFound) {
 			writeError(c, http.StatusNotFound, "collector not found")
 			return
 		}
@@ -288,7 +290,7 @@ func handleGetRun(cs *store.CollectorStore) gin.HandlerFunc {
 		}
 
 		run, err := cs.GetRun(c.Request.Context(), id)
-		if errors.Is(err, store.ErrNotFound) {
+		if errors.Is(err, domain.ErrNotFound) {
 			writeError(c, http.StatusNotFound, "run not found")
 			return
 		}
@@ -311,7 +313,7 @@ func handleCancelRun(cfg CollectorConfig) gin.HandlerFunc {
 		}
 
 		if err := cfg.Runner.Cancel(id); errors.Is(err, collector.ErrRunNotActive) {
-			if _, err := cfg.Store.GetRun(c.Request.Context(), id); errors.Is(err, store.ErrNotFound) {
+			if _, err := cfg.Store.GetRun(c.Request.Context(), id); errors.Is(err, domain.ErrNotFound) {
 				writeError(c, http.StatusNotFound, "run not found")
 				return
 			}

@@ -7,6 +7,8 @@ import (
 	"net/url"
 	"strconv"
 
+	"nilswitt.dev/tmd-address/internal/domain"
+
 	"github.com/gin-gonic/gin"
 
 	"nilswitt.dev/tmd-address/internal/store"
@@ -22,8 +24,8 @@ func registerReverseRoutes(rg gin.IRouter, houseNumbers *store.HouseNumberStore,
 // reverseResult is the response of GET /api/reverse. Each list is ranked by
 // its own distance from the query point.
 type reverseResult struct {
-	HouseNumbers []store.NearbyHouseNumber `json:"houseNumbers"`
-	GeoObjects   []store.NearbyGeoObject   `json:"geoObjects"`
+	HouseNumbers []domain.NearbyHouseNumber `json:"houseNumbers"`
+	GeoObjects   []domain.NearbyGeoObject   `json:"geoObjects"`
 }
 
 // handleReverseGeocode serves GET /api/reverse: the house numbers and the geo

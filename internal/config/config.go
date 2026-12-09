@@ -16,6 +16,7 @@ import (
 
 	"github.com/caarlos0/env/v11"
 	"github.com/joho/godotenv"
+
 	"nilswitt.dev/tmd-kit/logging"
 	"nilswitt.dev/tmd-kit/oidcauth"
 	"nilswitt.dev/tmd-kit/servicebus"

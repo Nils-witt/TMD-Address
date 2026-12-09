@@ -9,7 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"nilswitt.dev/tmd-address/internal/collector/contract"
+	"nilswitt.dev/tmd-address/internal/domain/contract"
 )
 
 func TestBaseEnv_PassesOnlyTheAllowlist(t *testing.T) {

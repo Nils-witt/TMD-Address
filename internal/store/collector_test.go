@@ -5,9 +5,11 @@ import (
 	"errors"
 	"testing"
 
+	"nilswitt.dev/tmd-address/internal/domain"
+
 	"github.com/google/uuid"
 
-	"nilswitt.dev/tmd-address/internal/collector/contract"
+	"nilswitt.dev/tmd-address/internal/domain/contract"
 )
 
 func describedAs(name string, settings ...contract.SettingSpec) *contract.Description {
@@ -27,13 +29,13 @@ func checkDiscovered(t *testing.T, cs *CollectorStore) {
 		t.Fatal(err)
 	}
 
-	byID := map[string]Collector{}
+	byID := map[string]domain.Collector{}
 	for _, c := range collectors {
 		byID[c.ID] = c
 	}
 
 	a := byID["a"]
-	if a.Status != CollectorInvalid || deref(a.Error) != "describe failed" || a.Path != "/c/a.py" {
+	if a.Status != domain.CollectorInvalid || deref(a.Error) != "describe failed" || a.Path != "/c/a.py" {
 		t.Errorf("a = %+v, want invalid at its new path", a)
 	}
 
@@ -41,7 +43,7 @@ func checkDiscovered(t *testing.T, cs *CollectorStore) {
 		t.Errorf("a = %+v, want its last valid metadata and its settings kept", a)
 	}
 
-	if byID["b"].Status != CollectorMissing || byID["c"].Status != CollectorOK || byID["c"].Name != "C" {
+	if byID["b"].Status != domain.CollectorMissing || byID["c"].Status != domain.CollectorOK || byID["c"].Name != "C" {
 		t.Errorf("b = %s, c = %s %q; want missing and ok", byID["b"].Status, byID["c"].Status, byID["c"].Name)
 	}
 }
@@ -60,7 +62,7 @@ func TestCollectorStore_SaveDiscovered(t *testing.T) {
 	ctx := t.Context()
 	endpoint := contract.SettingSpec{Key: "endpoint", Label: contract.LocalizedText{"": "Endpoint"}, Type: contract.SettingString}
 
-	err := cs.SaveDiscovered(ctx, []Discovered{
+	err := cs.SaveDiscovered(ctx, []domain.Discovered{
 		{ID: "a", Path: "/c/a", Description: describedAs("A", endpoint)},
 		{ID: "b", Path: "/c/b", Description: describedAs("B")},
 	})
@@ -68,12 +70,12 @@ func TestCollectorStore_SaveDiscovered(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := cs.UpdateSettings(ctx, "a", SettingsInput{"endpoint": json.RawMessage(`"https://x"`)}); err != nil {
+	if _, err := cs.UpdateSettings(ctx, "a", domain.SettingsInput{"endpoint": json.RawMessage(`"https://x"`)}); err != nil {
 		t.Fatal(err)
 	}
 
 	// a breaks, b disappears, c is new.
-	err = cs.SaveDiscovered(ctx, []Discovered{
+	err = cs.SaveDiscovered(ctx, []domain.Discovered{
 		{ID: "a", Path: "/c/a.py", Error: "describe failed"},
 		{ID: "c", Path: "/c/c", Description: describedAs("C")},
 	})
@@ -84,11 +86,11 @@ func TestCollectorStore_SaveDiscovered(t *testing.T) {
 	checkDiscovered(t, cs)
 
 	// A collector that comes back is ok again, with its error cleared.
-	if err := cs.SaveDiscovered(ctx, []Discovered{{ID: "a", Path: "/c/a", Description: describedAs("A2")}}); err != nil {
+	if err := cs.SaveDiscovered(ctx, []domain.Discovered{{ID: "a", Path: "/c/a", Description: describedAs("A2")}}); err != nil {
 		t.Fatal(err)
 	}
 
-	if a, _ := cs.Get(ctx, "a"); a.Status != CollectorOK || a.Error != nil || a.Name != "A2" {
+	if a, _ := cs.Get(ctx, "a"); a.Status != domain.CollectorOK || a.Error != nil || a.Name != "A2" {
 		t.Errorf("a = %+v, want ok again", a)
 	}
 }
@@ -103,16 +105,16 @@ func TestCollectorStore_UpdateSettings(t *testing.T) {
 		{Key: "token", Type: contract.SettingSecret},
 	}, f.id)
 
-	c, err := f.cs.UpdateSettings(ctx, f.id, SettingsInput{"token": json.RawMessage(`"s"`)})
+	c, err := f.cs.UpdateSettings(ctx, f.id, domain.SettingsInput{"token": json.RawMessage(`"s"`)})
 	if err != nil || string(c.Settings["token"]) != `"s"` {
 		t.Fatalf("UpdateSettings = %+v, %v", c.Settings, err)
 	}
 
-	if _, err := f.cs.UpdateSettings(ctx, f.id, SettingsInput{"other": json.RawMessage(`1`)}); !errors.Is(err, ErrInvalidSettings) {
+	if _, err := f.cs.UpdateSettings(ctx, f.id, domain.SettingsInput{"other": json.RawMessage(`1`)}); !errors.Is(err, domain.ErrInvalidSettings) {
 		t.Errorf("unknown setting: err = %v, want ErrInvalidSettings", err)
 	}
 
-	if _, err := f.cs.UpdateSettings(ctx, "nope-"+f.id, SettingsInput{}); !errors.Is(err, ErrNotFound) {
+	if _, err := f.cs.UpdateSettings(ctx, "nope-"+f.id, domain.SettingsInput{}); !errors.Is(err, domain.ErrNotFound) {
 		t.Errorf("unknown collector: err = %v, want ErrNotFound", err)
 	}
 }
@@ -122,16 +124,16 @@ func TestCollectorStore_Delete(t *testing.T) {
 
 	tests := []struct {
 		name       string
-		status     CollectorStatus
+		status     domain.CollectorStatus
 		running    bool
 		deleteData bool
 		wantErr    error
 		wantStreet string // "owned" (unchanged), "manual" or "gone"
 	}{
-		{name: "available collector", status: CollectorOK, wantErr: ErrCollectorAvailable, wantStreet: "owned"},
-		{name: "while running", status: CollectorMissing, running: true, wantErr: ErrRunActive, wantStreet: "owned"},
-		{name: "keeps rows as manual", status: CollectorMissing, wantStreet: "manual"},
-		{name: "deletes rows", status: CollectorInvalid, deleteData: true, wantStreet: "gone"},
+		{name: "available collector", status: domain.CollectorOK, wantErr: domain.ErrCollectorAvailable, wantStreet: "owned"},
+		{name: "while running", status: domain.CollectorMissing, running: true, wantErr: domain.ErrRunActive, wantStreet: "owned"},
+		{name: "keeps rows as manual", status: domain.CollectorMissing, wantStreet: "manual"},
+		{name: "deletes rows", status: domain.CollectorInvalid, deleteData: true, wantStreet: "gone"},
 	}
 
 	for _, tt := range tests {
@@ -153,7 +155,7 @@ func TestCollectorStore_Delete(t *testing.T) {
 				t.Fatalf("Delete = %v, want %v", err, tt.wantErr)
 			}
 
-			streets, err := queryAll[Street](t.Context(), f.db, "SELECT "+streetColumns+" FROM streets WHERE city = $1", f.city)
+			streets, err := queryAll[domain.Street](t.Context(), f.db, "SELECT "+streetColumns+" FROM streets WHERE city = $1", f.city)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -185,23 +187,23 @@ func runOnce(t *testing.T, cs *CollectorStore, collectorID string, created int) 
 		t.Fatal(err)
 	}
 
-	if _, err := cs.CreateRun(ctx, collectorID, "tester"); !errors.Is(err, ErrRunActive) {
+	if _, err := cs.CreateRun(ctx, collectorID, "tester"); !errors.Is(err, domain.ErrRunActive) {
 		t.Fatalf("second CreateRun = %v, want ErrRunActive", err)
 	}
 
-	if err := cs.SetRunPhase(ctx, run.ID, PhaseApplying); err != nil {
+	if err := cs.SetRunPhase(ctx, run.ID, domain.PhaseApplying); err != nil {
 		t.Fatal(err)
 	}
 
-	finished, err := cs.FinishRun(ctx, run.ID, RunOutcome{
-		Status: RunSucceeded, ExitCode: new(0), Stats: &SyncStats{Streets: EntityStats{Created: created}},
-		Issues: []SyncIssue{{Kind: IssueSkipped, Entity: EntityAddress, Key: "k"}}, Log: "log",
+	finished, err := cs.FinishRun(ctx, run.ID, domain.RunOutcome{
+		Status: domain.RunSucceeded, ExitCode: new(0), Stats: &domain.SyncStats{Streets: domain.EntityStats{Created: created}},
+		Issues: []domain.SyncIssue{{Kind: domain.IssueSkipped, Entity: domain.EntityAddress, Key: "k"}}, Log: "log",
 	}, 3)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if finished.Status != RunSucceeded || finished.Phase != nil || finished.FinishedAt == nil || finished.Stats.Streets.Created != created {
+	if finished.Status != domain.RunSucceeded || finished.Phase != nil || finished.FinishedAt == nil || finished.Stats.Streets.Created != created {
 		t.Errorf("finished run = %+v", finished)
 	}
 
@@ -229,7 +231,7 @@ func TestCollectorStore_Runs(t *testing.T) {
 		t.Errorf("runs = %+v, want the newest 3 without issues and logs", runs)
 	}
 
-	if _, err := f.cs.GetRun(ctx, ids[0]); !errors.Is(err, ErrNotFound) {
+	if _, err := f.cs.GetRun(ctx, ids[0]); !errors.Is(err, domain.ErrNotFound) {
 		t.Errorf("oldest run: err = %v, want it pruned", err)
 	}
 
@@ -260,11 +262,11 @@ func TestCollectorStore_SetRunLog(t *testing.T) {
 		}
 	}
 
-	if _, err := f.cs.FinishRun(ctx, run.ID, RunOutcome{Status: RunSucceeded, Log: "final"}, 0); err != nil {
+	if _, err := f.cs.FinishRun(ctx, run.ID, domain.RunOutcome{Status: domain.RunSucceeded, Log: "final"}, 0); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := f.cs.SetRunLog(ctx, run.ID, "late"); !errors.Is(err, ErrNotFound) {
+	if err := f.cs.SetRunLog(ctx, run.ID, "late"); !errors.Is(err, domain.ErrNotFound) {
 		t.Errorf("SetRunLog of a finished run: err = %v, want ErrNotFound", err)
 	}
 
@@ -272,7 +274,7 @@ func TestCollectorStore_SetRunLog(t *testing.T) {
 		t.Errorf("GetRun = %+v, %v, want the final log kept", got, err)
 	}
 
-	if err := f.cs.SetRunLog(ctx, uuid.New(), "x"); !errors.Is(err, ErrNotFound) {
+	if err := f.cs.SetRunLog(ctx, uuid.New(), "x"); !errors.Is(err, domain.ErrNotFound) {
 		t.Errorf("SetRunLog of an unknown run: err = %v, want ErrNotFound", err)
 	}
 }
@@ -293,7 +295,7 @@ func TestCollectorStore_LastRuns(t *testing.T) {
 		t.Errorf("last run = %+v, want %v with its stats", got, newest)
 	}
 
-	if _, err := f.cs.CreateRun(t.Context(), "unknown-"+f.id, "tester"); !errors.Is(err, ErrNotFound) {
+	if _, err := f.cs.CreateRun(t.Context(), "unknown-"+f.id, "tester"); !errors.Is(err, domain.ErrNotFound) {
 		t.Errorf("CreateRun for an unknown collector = %v, want ErrNotFound", err)
 	}
 }
@@ -309,7 +311,7 @@ func TestCollectorStore_FailInterruptedRuns(t *testing.T) {
 	}
 
 	cs := NewCollectorStore(db)
-	if err := cs.SaveDiscovered(t.Context(), []Discovered{{ID: "a", Path: "/a", Description: describedAs("A")}}); err != nil {
+	if err := cs.SaveDiscovered(t.Context(), []domain.Discovered{{ID: "a", Path: "/a", Description: describedAs("A")}}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -322,7 +324,7 @@ func TestCollectorStore_FailInterruptedRuns(t *testing.T) {
 		t.Fatalf("FailInterruptedRuns = %d, %v; want 1", n, err)
 	}
 
-	if run, _ = cs.GetRun(t.Context(), run.ID); run.Status != RunFailed || deref(run.Error) != interruptedRunError {
+	if run, _ = cs.GetRun(t.Context(), run.ID); run.Status != domain.RunFailed || deref(run.Error) != interruptedRunError {
 		t.Errorf("run = %+v, want failed as interrupted", run)
 	}
 

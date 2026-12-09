@@ -10,6 +10,8 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"nilswitt.dev/tmd-address/internal/domain"
+
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -32,7 +34,7 @@ var (
 	benchOnce    sync.Once
 	benchDB      *pgxpool.Pool
 	errBenchSeed error
-	benchStreet  Street
+	benchStreet  domain.Street
 	benchSeq     atomic.Int64
 )
 
@@ -81,7 +83,7 @@ func seedBenchDB(dsn string) (*pgxpool.Pool, error) {
 		return nil, err
 	}
 
-	benchStreet, err = queryOne[Street](ctx, db, "SELECT "+streetColumns+" FROM streets LIMIT 1")
+	benchStreet, err = queryOne[domain.Street](ctx, db, "SELECT "+streetColumns+" FROM streets LIMIT 1")
 
 	return db, err
 }
@@ -93,17 +95,17 @@ var (
 
 // benchInputs returns n distinct streets, each with perStreet house numbers.
 // tag keeps names from different calls apart.
-func benchInputs(tag string, n, perStreet int) []BulkStreetInput {
+func benchInputs(tag string, n, perStreet int) []domain.BulkStreetInput {
 	rng := rand.New(rand.NewPCG(1, 2)) //nolint:gosec // deterministic test data
 
-	inputs := make([]BulkStreetInput, n)
+	inputs := make([]domain.BulkStreetInput, n)
 	for i := range inputs {
-		hns := make([]BulkHouseNumberInput, perStreet)
+		hns := make([]domain.BulkHouseNumberInput, perStreet)
 		for j := range hns {
-			hns[j] = BulkHouseNumberInput{Number: j + 1, Postcode: "531" + strconv.Itoa(10+i%20), Latitude: 50.7, Longitude: 7.1}
+			hns[j] = domain.BulkHouseNumberInput{Number: j + 1, Postcode: "531" + strconv.Itoa(10+i%20), Latitude: 50.7, Longitude: 7.1}
 		}
 
-		inputs[i] = BulkStreetInput{
+		inputs[i] = domain.BulkStreetInput{
 			City:         "Bonn",
 			District:     fmt.Sprintf("District %02d", i%benchDistricts),
 			Name:         fmt.Sprintf("%s%s %s-%d", benchStems[rng.IntN(len(benchStems))], benchSuffixes[rng.IntN(len(benchSuffixes))], tag, i),
@@ -122,12 +124,12 @@ func BenchmarkStreetList(b *testing.B) {
 
 	cases := []struct {
 		name   string
-		filter StreetFilter
+		filter domain.StreetFilter
 	}{
-		{"all", StreetFilter{}},
-		{"name", StreetFilter{Name: "lindenweg"}},
-		{"district", StreetFilter{District: "district 07"}},
-		{"name+city", StreetFilter{Name: "mühlenring", City: "bonn"}},
+		{"all", domain.StreetFilter{}},
+		{"name", domain.StreetFilter{Name: "lindenweg"}},
+		{"district", domain.StreetFilter{District: "district 07"}},
+		{"name+city", domain.StreetFilter{Name: "mühlenring", City: "bonn"}},
 	}
 
 	for _, c := range cases {
@@ -155,7 +157,7 @@ func BenchmarkListDistricts(b *testing.B) {
 	st := NewStreetStore(openBenchDB(b))
 
 	for b.Loop() {
-		if _, err := st.ListDistricts(b.Context(), DistrictFilter{Name: "rict 1", City: "bonn"}); err != nil {
+		if _, err := st.ListDistricts(b.Context(), domain.DistrictFilter{Name: "rict 1", City: "bonn"}); err != nil {
 			b.Fatal(err)
 		}
 	}
@@ -166,7 +168,7 @@ func BenchmarkHouseNumberListByStreet(b *testing.B) {
 	id := benchStreet.ID
 
 	for b.Loop() {
-		if _, err := hs.List(b.Context(), HouseNumberFilter{StreetID: &id}); err != nil {
+		if _, err := hs.List(b.Context(), domain.HouseNumberFilter{StreetID: &id}); err != nil {
 			b.Fatal(err)
 		}
 	}
@@ -186,7 +188,7 @@ func BenchmarkStreetUpdate(b *testing.B) {
 func BenchmarkHouseNumberCreate(b *testing.B) {
 	db := openBenchDB(b)
 	hs := NewHouseNumberStore(db)
-	h := HouseNumber{StreetID: benchStreet.ID, Number: 999, Postcode: "53111", Latitude: 50.7, Longitude: 7.1}
+	h := domain.HouseNumber{StreetID: benchStreet.ID, Number: 999, Postcode: "53111", Latitude: 50.7, Longitude: 7.1}
 
 	b.Cleanup(func() { execT(b, db, "DELETE FROM house_numbers WHERE number = 999") })
 
@@ -255,7 +257,7 @@ func insertCollectorT(tb testing.TB, db *pgxpool.Pool, id, path string) {
 	tb.Helper()
 
 	_, err := db.Exec(tb.Context(), `INSERT INTO collectors (id, path, status, discovered_at, updated_at)
-		VALUES ($1, $2, $3, now(), now())`, id, path, CollectorOK)
+		VALUES ($1, $2, $3, now(), now())`, id, path, domain.CollectorOK)
 	if err != nil {
 		tb.Fatal(err)
 	}

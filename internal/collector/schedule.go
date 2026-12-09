@@ -6,6 +6,8 @@ import (
 	"log/slog"
 	"time"
 
+	"nilswitt.dev/tmd-address/internal/domain"
+
 	"nilswitt.dev/tmd-address/internal/store"
 )
 
@@ -65,7 +67,7 @@ func (r *Runner) StartDueRuns(ctx context.Context, now time.Time) {
 		var missing *MissingSettingsError
 
 		switch {
-		case errors.Is(err, store.ErrRunActive):
+		case errors.Is(err, domain.ErrRunActive):
 			slog.InfoContext(ctx, "scheduled collector run skipped, the previous run is still going", "collector", c.ID)
 		case errors.As(err, &missing), errors.Is(err, ErrUnavailable):
 			slog.WarnContext(ctx, "scheduled collector run skipped", "collector", c.ID, "error", err)

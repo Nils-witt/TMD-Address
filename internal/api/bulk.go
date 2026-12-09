@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net/http"
 
+	"nilswitt.dev/tmd-address/internal/domain"
+
 	"github.com/gin-gonic/gin"
 
 	"nilswitt.dev/tmd-address/internal/store"
@@ -13,7 +15,7 @@ import (
 
 func registerBulkRoutes(rg gin.IRouter, bulk *store.BulkStore) {
 	rg.POST("/api/bulk", func(c *gin.Context) {
-		var inputs []store.BulkStreetInput
+		var inputs []domain.BulkStreetInput
 		if err := json.NewDecoder(c.Request.Body).Decode(&inputs); err != nil {
 			writeError(c, http.StatusBadRequest, "invalid JSON body")
 			return
@@ -32,7 +34,7 @@ func registerBulkRoutes(rg gin.IRouter, bulk *store.BulkStore) {
 		}
 
 		results, err := bulk.Create(c.Request.Context(), inputs)
-		if errors.Is(err, store.ErrStreetAlreadyExists) || errors.Is(err, store.ErrHouseNumberAlreadyExists) {
+		if errors.Is(err, domain.ErrStreetAlreadyExists) || errors.Is(err, domain.ErrHouseNumberAlreadyExists) {
 			writeError(c, http.StatusConflict, err.Error())
 			return
 		}

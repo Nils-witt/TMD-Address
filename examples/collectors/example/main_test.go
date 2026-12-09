@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"testing"
 
-	"nilswitt.dev/tmd-address/internal/collector/contract"
+	"nilswitt.dev/tmd-address/internal/domain/contract"
 )
 
 // TestRun checks the example's output against the contract the app enforces,

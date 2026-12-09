@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"strconv"
 
+	"nilswitt.dev/tmd-address/internal/domain"
+
 	"github.com/gin-gonic/gin"
 
 	"github.com/google/uuid"
@@ -23,7 +25,7 @@ func registerHouseNumberRoutes(rg gin.IRouter, houseNumbers *store.HouseNumberSt
 
 func handleCreateHouseNumber(houseNumbers *store.HouseNumberStore) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		var h store.HouseNumber
+		var h domain.HouseNumber
 		if err := json.NewDecoder(c.Request.Body).Decode(&h); err != nil {
 			writeError(c, http.StatusBadRequest, "invalid JSON body")
 			return
@@ -35,12 +37,12 @@ func handleCreateHouseNumber(houseNumbers *store.HouseNumberStore) gin.HandlerFu
 		}
 
 		created, err := houseNumbers.Create(c.Request.Context(), h)
-		if errors.Is(err, store.ErrStreetNotFound) {
+		if errors.Is(err, domain.ErrStreetNotFound) {
 			writeError(c, http.StatusBadRequest, err.Error())
 			return
 		}
 
-		if errors.Is(err, store.ErrHouseNumberAlreadyExists) {
+		if errors.Is(err, domain.ErrHouseNumberAlreadyExists) {
 			writeError(c, http.StatusConflict, err.Error())
 			return
 		}
@@ -58,7 +60,7 @@ func handleListHouseNumbers(houseNumbers *store.HouseNumberStore) gin.HandlerFun
 	return func(c *gin.Context) {
 		query := c.Request.URL.Query()
 
-		filter := store.HouseNumberFilter{
+		filter := domain.HouseNumberFilter{
 			Postcode:   query.Get("postcode"),
 			StreetName: query.Get("street"),
 			City:       query.Get("city"),
@@ -106,7 +108,7 @@ func handleGetHouseNumber(houseNumbers *store.HouseNumberStore) gin.HandlerFunc 
 		}
 
 		h, err := houseNumbers.Get(c.Request.Context(), id)
-		if errors.Is(err, store.ErrNotFound) {
+		if errors.Is(err, domain.ErrNotFound) {
 			writeError(c, http.StatusNotFound, "house number not found")
 			return
 		}
@@ -128,7 +130,7 @@ func handleUpdateHouseNumber(houseNumbers *store.HouseNumberStore) gin.HandlerFu
 			return
 		}
 
-		var h store.HouseNumber
+		var h domain.HouseNumber
 		if err := json.NewDecoder(c.Request.Body).Decode(&h); err != nil {
 			writeError(c, http.StatusBadRequest, "invalid JSON body")
 			return
@@ -140,17 +142,17 @@ func handleUpdateHouseNumber(houseNumbers *store.HouseNumberStore) gin.HandlerFu
 		}
 
 		updated, err := houseNumbers.Update(c.Request.Context(), id, h)
-		if errors.Is(err, store.ErrStreetNotFound) {
+		if errors.Is(err, domain.ErrStreetNotFound) {
 			writeError(c, http.StatusBadRequest, err.Error())
 			return
 		}
 
-		if errors.Is(err, store.ErrHouseNumberAlreadyExists) || errors.Is(err, store.ErrOwnedByCollector) {
+		if errors.Is(err, domain.ErrHouseNumberAlreadyExists) || errors.Is(err, domain.ErrOwnedByCollector) {
 			writeError(c, http.StatusConflict, err.Error())
 			return
 		}
 
-		if errors.Is(err, store.ErrNotFound) {
+		if errors.Is(err, domain.ErrNotFound) {
 			writeError(c, http.StatusNotFound, "house number not found")
 			return
 		}
@@ -174,12 +176,12 @@ func handleDeleteHouseNumber(houseNumbers *store.HouseNumberStore) gin.HandlerFu
 		}
 
 		err = houseNumbers.Delete(c.Request.Context(), id)
-		if errors.Is(err, store.ErrNotFound) {
+		if errors.Is(err, domain.ErrNotFound) {
 			writeError(c, http.StatusNotFound, "house number not found")
 			return
 		}
 
-		if errors.Is(err, store.ErrOwnedByCollector) {
+		if errors.Is(err, domain.ErrOwnedByCollector) {
 			writeError(c, http.StatusConflict, err.Error())
 			return
 		}

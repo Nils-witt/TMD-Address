@@ -6,44 +6,20 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/google/uuid"
+	"nilswitt.dev/tmd-address/internal/domain"
+
 	"github.com/jackc/pgx/v5"
 )
-
-// AddressMatch is one result of HouseNumberStore.SearchAddresses: a street,
-// and one of its house numbers if the street has any. Its coordinates are the
-// house number's, or the street's when there is none.
-type AddressMatch struct {
-	StreetID       uuid.UUID  `json:"streetId"`
-	HouseNumberID  *uuid.UUID `json:"houseNumberId,omitempty"`
-	Street         string     `json:"street"`
-	HouseNumber    *int       `json:"houseNumber,omitempty"`
-	NumberAddition *string    `json:"numberAddition,omitempty"`
-	Postcode       *string    `json:"postcode,omitempty"`
-	City           string     `json:"city"`
-	District       string     `json:"district"`
-	Country        string     `json:"country"`
-	Latitude       float64    `json:"latitude"`
-	Longitude      float64    `json:"longitude"`
-}
-
-// AddressQuery is a free-text address search split into its parts.
-type AddressQuery struct {
-	// Street matches street names as a case-insensitive substring.
-	Street string
-	// Number, when set, restricts results to house numbers starting with it.
-	Number *int
-}
 
 // ParseAddressQuery splits q into a street name and an optional trailing
 // house number, so "Hauptstraße 12a" searches street "Hauptstraße" for house
 // numbers starting with 12. A query that is only a number is a street name.
-func ParseAddressQuery(q string) AddressQuery {
+func ParseAddressQuery(q string) domain.AddressQuery {
 	q = strings.TrimSpace(q)
 
 	idx := strings.LastIndexFunc(q, unicode.IsSpace)
 	if idx < 0 {
-		return AddressQuery{Street: q}
+		return domain.AddressQuery{Street: q}
 	}
 
 	last := q[idx+1:]
@@ -51,10 +27,10 @@ func ParseAddressQuery(q string) AddressQuery {
 
 	n, err := strconv.Atoi(digits)
 	if err != nil || n < 0 {
-		return AddressQuery{Street: q}
+		return domain.AddressQuery{Street: q}
 	}
 
-	return AddressQuery{Street: strings.TrimSpace(q[:idx]), Number: &n}
+	return domain.AddressQuery{Street: strings.TrimSpace(q[:idx]), Number: &n}
 }
 
 // addressSearchQuery lists streets matching @street with their house
@@ -72,13 +48,13 @@ LIMIT @limit`
 
 // SearchAddresses returns up to limit addresses matching q, ordered by
 // street name, city, district and house number.
-func (st *HouseNumberStore) SearchAddresses(ctx context.Context, q AddressQuery, limit int) ([]AddressMatch, error) {
+func (st *HouseNumberStore) SearchAddresses(ctx context.Context, q domain.AddressQuery, limit int) ([]domain.AddressMatch, error) {
 	var number any
 	if q.Number != nil {
 		number = strconv.Itoa(*q.Number)
 	}
 
-	return queryAll[AddressMatch](ctx, st.db, addressSearchQuery, pgx.NamedArgs{
+	return queryAll[domain.AddressMatch](ctx, st.db, addressSearchQuery, pgx.NamedArgs{
 		"street": "%" + escapeLike(q.Street) + "%",
 		"number": number,
 		argLimit: limit,

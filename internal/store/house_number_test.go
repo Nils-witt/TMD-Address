@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"nilswitt.dev/tmd-address/internal/domain"
+
 	"github.com/google/uuid"
 )
 
@@ -30,7 +32,7 @@ func TestHouseNumberStore_List(t *testing.T) {
 		south.HouseNumbers[i].Postcode = "53229"
 	}
 
-	results := createBulk(t, db, []BulkStreetInput{north, south})
+	results := createBulk(t, db, []domain.BulkStreetInput{north, south})
 
 	// Street label and number of each house number created above.
 	const (
@@ -45,47 +47,47 @@ func TestHouseNumberStore_List(t *testing.T) {
 
 	tests := []struct {
 		name     string
-		filter   HouseNumberFilter
+		filter   domain.HouseNumberFilter
 		expected []string // street name prefix and number, e.g. "Nord 1"
 	}{
 		{
 			name:     "street name substring",
-			filter:   HouseNumberFilter{StreetName: tag},
+			filter:   domain.HouseNumberFilter{StreetName: tag},
 			expected: []string{north1, north2, south1, south3},
 		},
 		{
 			name:     "street name and city are case-insensitive",
-			filter:   HouseNumberFilter{StreetName: "NORD", City: "NORDSTADT " + strings.ToUpper(tag)},
+			filter:   domain.HouseNumberFilter{StreetName: "NORD", City: "NORDSTADT " + strings.ToUpper(tag)},
 			expected: []string{north1, north2},
 		},
 		{
 			name:     "city matches in full",
-			filter:   HouseNumberFilter{City: "südstadt " + tag},
+			filter:   domain.HouseNumberFilter{City: "südstadt " + tag},
 			expected: []string{south1, south3},
 		},
 		{
 			name:     "city does not match a substring",
-			filter:   HouseNumberFilter{City: tag},
+			filter:   domain.HouseNumberFilter{City: tag},
 			expected: nil,
 		},
 		{
 			name:     "district and country",
-			filter:   HouseNumberFilter{StreetName: tag, District: "rand", Country: "austria"},
+			filter:   domain.HouseNumberFilter{StreetName: tag, District: "rand", Country: "austria"},
 			expected: []string{south1, south3},
 		},
 		{
 			name:     "postcode prefix",
-			filter:   HouseNumberFilter{StreetName: tag, Postcode: "532"},
+			filter:   domain.HouseNumberFilter{StreetName: tag, Postcode: "532"},
 			expected: []string{south1, south3},
 		},
 		{
 			name:     "number across streets",
-			filter:   HouseNumberFilter{StreetName: tag, Number: &one},
+			filter:   domain.HouseNumberFilter{StreetName: tag, Number: &one},
 			expected: []string{north1, south1},
 		},
 		{
 			name:     "street id with number",
-			filter:   HouseNumberFilter{StreetID: &northID, Number: &one},
+			filter:   domain.HouseNumberFilter{StreetID: &northID, Number: &one},
 			expected: []string{north1},
 		},
 	}

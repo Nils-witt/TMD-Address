@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"nilswitt.dev/tmd-address/internal/domain"
+
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 
@@ -101,7 +103,7 @@ func TestCollectorAPI_ConfigureAndRun(t *testing.T) {
 	var list []collectorView
 	f.expect(http.MethodPost, "/api/collectors/reload", admin, "", http.StatusOK, &list)
 
-	if len(list) != 2 || list[0].ID != "demo" || list[0].Status != store.CollectorOK || len(list[0].SettingsSchema) != 2 {
+	if len(list) != 2 || list[0].ID != "demo" || list[0].Status != domain.CollectorOK || len(list[0].SettingsSchema) != 2 {
 		t.Fatalf("reload = %+v", list)
 	}
 
@@ -111,7 +113,7 @@ func TestCollectorAPI_ConfigureAndRun(t *testing.T) {
 	run := f.runDemo()
 
 	var (
-		runs []store.CollectorRun
+		runs []domain.CollectorRun
 		view collectorView
 	)
 
@@ -122,7 +124,7 @@ func TestCollectorAPI_ConfigureAndRun(t *testing.T) {
 		t.Errorf("runs = %+v, last run = %+v", runs, view.LastRun)
 	}
 
-	var streets []store.Street
+	var streets []domain.Street
 	f.expect(http.MethodGet, "/api/streets?name=Main", admin, "", http.StatusOK, &streets)
 
 	if len(streets) != 1 || streets[0].CollectorID == nil || *streets[0].CollectorID != "demo" {
@@ -162,16 +164,16 @@ func (f collectorAPIFixture) configureDemo() {
 }
 
 // runDemo runs the demo collector to its end and returns the finished run.
-func (f collectorAPIFixture) runDemo() store.CollectorRun {
+func (f collectorAPIFixture) runDemo() domain.CollectorRun {
 	f.t.Helper()
 
-	var run store.CollectorRun
+	var run domain.CollectorRun
 
 	f.expect(http.MethodPost, "/api/collectors/demo/runs", f.adminJWT, "", http.StatusAccepted, &run)
 	f.runner.Wait()
 	f.expect(http.MethodGet, "/api/collector-runs/"+run.ID.String(), f.adminJWT, "", http.StatusOK, &run)
 
-	if run.Status != store.RunSucceeded || run.TriggeredBy != "Ada" || run.Stats.Streets.Created != 1 {
+	if run.Status != domain.RunSucceeded || run.TriggeredBy != "Ada" || run.Stats.Streets.Created != 1 {
 		f.t.Fatalf("run = %+v, want succeeded", run)
 	}
 
@@ -186,16 +188,16 @@ func TestCollectorAPI_Cancel(t *testing.T) {
 
 	f.expect(http.MethodPost, "/api/collectors/reload", admin, "", http.StatusOK, nil)
 
-	var run store.CollectorRun
+	var run domain.CollectorRun
 	f.expect(http.MethodPost, "/api/collectors/slow/runs", admin, "", http.StatusAccepted, &run)
 	f.expect(http.MethodPost, "/api/collectors/slow/runs", admin, "", http.StatusConflict, nil)
 
 	// The log so far shows while the run runs.
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		var live store.CollectorRun
+		var live domain.CollectorRun
 		f.expect(http.MethodGet, "/api/collector-runs/"+run.ID.String(), admin, "", http.StatusOK, &live)
 
-		if live.Status == store.RunRunning && live.Log == "starting\n" {
+		if live.Status == domain.RunRunning && live.Log == "starting\n" {
 			break
 		}
 
@@ -209,7 +211,7 @@ func TestCollectorAPI_Cancel(t *testing.T) {
 
 	f.expect(http.MethodGet, "/api/collector-runs/"+run.ID.String(), admin, "", http.StatusOK, &run)
 
-	if run.Status != store.RunCancelled || run.Log != "starting\n" {
+	if run.Status != domain.RunCancelled || run.Log != "starting\n" {
 		t.Errorf("run = %+v, want cancelled with its log", run)
 	}
 
@@ -248,11 +250,11 @@ func TestCollectorAPI_Events(t *testing.T) {
 		t.Fatalf("subprotocol = %q, want %q", conn.Subprotocol(), eventsProtocol)
 	}
 
-	var started store.CollectorRun
+	var started domain.CollectorRun
 	f.expect(http.MethodPost, "/api/collectors/demo/runs", f.adminJWT, "", http.StatusAccepted, &started)
 
 	statuses := readRunStatuses(t, conn, started.ID.String())
-	if statuses[0] != store.RunRunning || statuses[len(statuses)-1] != store.RunSucceeded {
+	if statuses[0] != domain.RunRunning || statuses[len(statuses)-1] != domain.RunSucceeded {
 		t.Errorf("statuses = %v, want running first and succeeded last", statuses)
 	}
 }
@@ -276,10 +278,10 @@ func dialEvents(t *testing.T, url string, protocols ...string) (*websocket.Conn,
 
 // readRunStatuses reads run events for runID until the run ends, and
 // returns the statuses they carried.
-func readRunStatuses(t *testing.T, conn *websocket.Conn, runID string) []store.RunStatus {
+func readRunStatuses(t *testing.T, conn *websocket.Conn, runID string) []domain.RunStatus {
 	t.Helper()
 
-	var statuses []store.RunStatus
+	var statuses []domain.RunStatus
 
 	for {
 		var event collectorEvent
@@ -292,7 +294,7 @@ func readRunStatuses(t *testing.T, conn *websocket.Conn, runID string) []store.R
 		}
 
 		statuses = append(statuses, event.Run.Status)
-		if event.Run.Status != store.RunRunning {
+		if event.Run.Status != domain.RunRunning {
 			return statuses
 		}
 	}
@@ -332,10 +334,10 @@ func TestCollectorAPI_Schedule(t *testing.T) {
 	f.runner.StartDueRuns(t.Context(), view.NextRunAt.Add(2*time.Second))
 	f.runner.Wait()
 
-	var runs []store.CollectorRun
+	var runs []domain.CollectorRun
 	f.expect(http.MethodGet, "/api/collectors/demo/runs", f.adminJWT, "", http.StatusOK, &runs)
 
-	if len(runs) != 1 || runs[0].TriggeredBy != store.TriggeredBySchedule || runs[0].Status != store.RunSucceeded {
+	if len(runs) != 1 || runs[0].TriggeredBy != store.TriggeredBySchedule || runs[0].Status != domain.RunSucceeded {
 		t.Fatalf("runs = %+v, want one succeeded scheduled run", runs)
 	}
 

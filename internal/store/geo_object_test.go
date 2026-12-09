@@ -6,51 +6,11 @@ import (
 	"strings"
 	"testing"
 
+	"nilswitt.dev/tmd-address/internal/domain"
+
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
-
-func TestGeoObject_Validate(t *testing.T) {
-	t.Parallel()
-
-	valid := GeoObject{Name: "Hydrant 1", Group: "hydrants", StreetID: uuid.New(), Latitude: 50, Longitude: 7}
-	houseNumberID := uuid.New()
-
-	tests := []struct {
-		name      string
-		modify    func(g *GeoObject)
-		expectErr bool
-	}{
-		{name: "valid without house number", modify: func(*GeoObject) {}},
-		{name: "valid with house number", modify: func(g *GeoObject) { g.HouseNumberID = &houseNumberID }},
-		{name: "missing name", modify: func(g *GeoObject) { g.Name = "" }, expectErr: true},
-		{name: "missing group", modify: func(g *GeoObject) { g.Group = "" }, expectErr: true},
-		{name: "missing street id", modify: func(g *GeoObject) { g.StreetID = uuid.Nil }, expectErr: true},
-		{name: "nil uuid house number id", modify: func(g *GeoObject) { g.HouseNumberID = &uuid.Nil }, expectErr: true},
-		{name: "latitude too large", modify: func(g *GeoObject) { g.Latitude = 90.1 }, expectErr: true},
-		{name: "latitude too small", modify: func(g *GeoObject) { g.Latitude = -90.1 }, expectErr: true},
-		{name: "longitude too large", modify: func(g *GeoObject) { g.Longitude = 180.1 }, expectErr: true},
-		{name: "longitude too small", modify: func(g *GeoObject) { g.Longitude = -180.1 }, expectErr: true},
-		{name: "boundary coordinates", modify: func(g *GeoObject) { g.Latitude, g.Longitude = -90, 180 }},
-		{name: "valid external id", modify: func(g *GeoObject) { g.ExternalID = new("tileserve:a:b") }},
-		{name: "empty external id", modify: func(g *GeoObject) { g.ExternalID = new("") }, expectErr: true},
-		{name: "too long external id", modify: func(g *GeoObject) { g.ExternalID = new(strings.Repeat("x", 256)) }, expectErr: true},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			g := valid
-			tt.modify(&g)
-
-			err := g.Validate()
-			if (err != nil) != tt.expectErr {
-				t.Errorf("Validate() error = %v, expectErr %v", err, tt.expectErr)
-			}
-		})
-	}
-}
 
 // geoObjectFixture holds two streets, created for one test, and the IDs of
 // their house numbers.
@@ -71,7 +31,7 @@ func newGeoObjectFixture(t *testing.T) geoObjectFixture {
 
 	db := openBenchDB(t)
 	tag := uuid.NewString()
-	results := createBulk(t, db, []BulkStreetInput{
+	results := createBulk(t, db, []domain.BulkStreetInput{
 		bulkStreet("Geo A "+tag, 1, 2),
 		bulkStreet("Geo B "+tag, 1),
 	})
@@ -90,7 +50,7 @@ func newGeoObjectFixture(t *testing.T) geoObjectFixture {
 }
 
 // create stores g and fails the test on error.
-func (f geoObjectFixture) create(t *testing.T, g GeoObject) GeoObject {
+func (f geoObjectFixture) create(t *testing.T, g domain.GeoObject) domain.GeoObject {
 	t.Helper()
 
 	created, err := f.geoObjects.Create(t.Context(), g)
@@ -103,7 +63,7 @@ func (f geoObjectFixture) create(t *testing.T, g GeoObject) GeoObject {
 
 // get returns the stored geo object with the given ID and fails the test on
 // error.
-func (f geoObjectFixture) get(t *testing.T, id uuid.UUID) GeoObject {
+func (f geoObjectFixture) get(t *testing.T, id uuid.UUID) domain.GeoObject {
 	t.Helper()
 
 	g, err := f.geoObjects.Get(t.Context(), id)
@@ -119,7 +79,7 @@ func TestGeoObjectStore_CreateAndUpdate(t *testing.T) {
 
 	f := newGeoObjectFixture(t)
 
-	created := f.create(t, GeoObject{Name: "Hydrant", Group: "hydrants-" + f.tag, StreetID: f.streetA, HouseNumberID: &f.houseA1, Latitude: 50.1, Longitude: 7.1})
+	created := f.create(t, domain.GeoObject{Name: "Hydrant", Group: "hydrants-" + f.tag, StreetID: f.streetA, HouseNumberID: &f.houseA1, Latitude: 50.1, Longitude: 7.1})
 	if created.ID == uuid.Nil {
 		t.Fatal("Create did not set an ID")
 	}
@@ -130,7 +90,7 @@ func TestGeoObjectStore_CreateAndUpdate(t *testing.T) {
 	}
 
 	// Moving to another street without a house number clears the reference.
-	update := GeoObject{Name: "Hydrant moved", Group: created.Group, StreetID: f.streetB, Latitude: 51, Longitude: 8}
+	update := domain.GeoObject{Name: "Hydrant moved", Group: created.Group, StreetID: f.streetB, Latitude: 51, Longitude: 8}
 	if _, err := f.geoObjects.Update(t.Context(), created.ID, update); err != nil {
 		t.Fatal(err)
 	}
@@ -146,21 +106,21 @@ func TestGeoObjectStore_Delete(t *testing.T) {
 
 	f := newGeoObjectFixture(t)
 	ctx := t.Context()
-	created := f.create(t, GeoObject{Name: "Bench", Group: "benches-" + f.tag, StreetID: f.streetA})
+	created := f.create(t, domain.GeoObject{Name: "Bench", Group: "benches-" + f.tag, StreetID: f.streetA})
 
 	if err := f.geoObjects.Delete(ctx, created.ID); err != nil {
 		t.Fatal(err)
 	}
 
-	if _, err := f.geoObjects.Get(ctx, created.ID); !errors.Is(err, ErrNotFound) {
+	if _, err := f.geoObjects.Get(ctx, created.ID); !errors.Is(err, domain.ErrNotFound) {
 		t.Errorf("Get after Delete: error = %v, want ErrNotFound", err)
 	}
 
-	if err := f.geoObjects.Delete(ctx, created.ID); !errors.Is(err, ErrNotFound) {
+	if err := f.geoObjects.Delete(ctx, created.ID); !errors.Is(err, domain.ErrNotFound) {
 		t.Errorf("second Delete: error = %v, want ErrNotFound", err)
 	}
 
-	if _, err := f.geoObjects.Update(ctx, created.ID, created); !errors.Is(err, ErrNotFound) {
+	if _, err := f.geoObjects.Update(ctx, created.ID, created); !errors.Is(err, domain.ErrNotFound) {
 		t.Errorf("Update after Delete: error = %v, want ErrNotFound", err)
 	}
 }
@@ -170,27 +130,27 @@ func TestGeoObjectStore_InvalidReferences(t *testing.T) {
 
 	f := newGeoObjectFixture(t)
 	unknown := uuid.New()
-	existing := f.create(t, GeoObject{Name: "Existing", Group: "g-" + f.tag, StreetID: f.streetA, Latitude: 50, Longitude: 7})
+	existing := f.create(t, domain.GeoObject{Name: "Existing", Group: "g-" + f.tag, StreetID: f.streetA, Latitude: 50, Longitude: 7})
 
 	tests := []struct {
 		name     string
-		input    GeoObject
+		input    domain.GeoObject
 		expected error
 	}{
 		{
 			name:     "unknown street",
-			input:    GeoObject{Name: "x", Group: "g", StreetID: unknown},
-			expected: ErrStreetNotFound,
+			input:    domain.GeoObject{Name: "x", Group: "g", StreetID: unknown},
+			expected: domain.ErrStreetNotFound,
 		},
 		{
 			name:     "unknown house number",
-			input:    GeoObject{Name: "x", Group: "g", StreetID: f.streetA, HouseNumberID: &unknown},
-			expected: ErrHouseNumberNotFound,
+			input:    domain.GeoObject{Name: "x", Group: "g", StreetID: f.streetA, HouseNumberID: &unknown},
+			expected: domain.ErrHouseNumberNotFound,
 		},
 		{
 			name:     "house number on another street",
-			input:    GeoObject{Name: "x", Group: "g", StreetID: f.streetA, HouseNumberID: &f.houseB1},
-			expected: ErrHouseNumberNotOnStreet,
+			input:    domain.GeoObject{Name: "x", Group: "g", StreetID: f.streetA, HouseNumberID: &f.houseB1},
+			expected: domain.ErrHouseNumberNotOnStreet,
 		},
 	}
 
@@ -215,23 +175,23 @@ func TestGeoObjectStore_NameUniquePerGroup(t *testing.T) {
 	f := newGeoObjectFixture(t)
 	ctx := t.Context()
 	group := "unique-" + f.tag
-	first := f.create(t, GeoObject{Name: "Hydrant 1", Group: group, StreetID: f.streetA})
-	second := f.create(t, GeoObject{Name: "Bench", Group: group, StreetID: f.streetA})
+	first := f.create(t, domain.GeoObject{Name: "Hydrant 1", Group: group, StreetID: f.streetA})
+	second := f.create(t, domain.GeoObject{Name: "Bench", Group: group, StreetID: f.streetA})
 
 	// The same name in another group is allowed.
-	f.create(t, GeoObject{Name: first.Name, Group: "other-" + f.tag, StreetID: f.streetA})
+	f.create(t, domain.GeoObject{Name: first.Name, Group: "other-" + f.tag, StreetID: f.streetA})
 
-	taken := GeoObject{Name: first.Name, Group: group, StreetID: f.streetB}
+	taken := domain.GeoObject{Name: first.Name, Group: group, StreetID: f.streetB}
 
-	if _, err := f.geoObjects.Create(ctx, taken); !errors.Is(err, ErrNameTaken) {
+	if _, err := f.geoObjects.Create(ctx, taken); !errors.Is(err, domain.ErrNameTaken) {
 		t.Errorf("Create with taken name = %v, want ErrNameTaken", err)
 	}
 
-	if _, err := f.geoObjects.Update(ctx, second.ID, taken); !errors.Is(err, ErrNameTaken) {
+	if _, err := f.geoObjects.Update(ctx, second.ID, taken); !errors.Is(err, domain.ErrNameTaken) {
 		t.Errorf("Update to taken name = %v, want ErrNameTaken", err)
 	}
 
-	if _, _, err := f.geoObjects.UpsertByExternalID(ctx, "unique:"+f.tag, taken); !errors.Is(err, ErrNameTaken) {
+	if _, _, err := f.geoObjects.UpsertByExternalID(ctx, "unique:"+f.tag, taken); !errors.Is(err, domain.ErrNameTaken) {
 		t.Errorf("UpsertByExternalID with taken name = %v, want ErrNameTaken", err)
 	}
 
@@ -255,43 +215,43 @@ func TestGeoObjectStore_List(t *testing.T) {
 		hydrantSouth = "Hydrant South"
 	)
 
-	f.create(t, GeoObject{Name: hydrantNorth + " " + f.tag, Group: hydrants, StreetID: f.streetA, HouseNumberID: &f.houseA1})
-	f.create(t, GeoObject{Name: hydrantSouth + " " + f.tag, Group: hydrants, StreetID: f.streetB})
-	f.create(t, GeoObject{Name: bench + " " + f.tag, Group: benches, StreetID: f.streetA, HouseNumberID: &f.houseA2})
+	f.create(t, domain.GeoObject{Name: hydrantNorth + " " + f.tag, Group: hydrants, StreetID: f.streetA, HouseNumberID: &f.houseA1})
+	f.create(t, domain.GeoObject{Name: hydrantSouth + " " + f.tag, Group: hydrants, StreetID: f.streetB})
+	f.create(t, domain.GeoObject{Name: bench + " " + f.tag, Group: benches, StreetID: f.streetA, HouseNumberID: &f.houseA2})
 
 	tests := []struct {
 		name     string
-		filter   GeoObjectFilter
+		filter   domain.GeoObjectFilter
 		expected []string // name prefixes before the tag
 	}{
 		{
 			name:     "name substring",
-			filter:   GeoObjectFilter{Name: f.tag},
+			filter:   domain.GeoObjectFilter{Name: f.tag},
 			expected: []string{bench, hydrantNorth, hydrantSouth},
 		},
 		{
 			name:     "group is case-insensitive",
-			filter:   GeoObjectFilter{Group: strings.ToUpper(hydrants)},
+			filter:   domain.GeoObjectFilter{Group: strings.ToUpper(hydrants)},
 			expected: []string{hydrantNorth, hydrantSouth},
 		},
 		{
 			name:     "group does not match a substring",
-			filter:   GeoObjectFilter{Group: f.tag},
+			filter:   domain.GeoObjectFilter{Group: f.tag},
 			expected: nil,
 		},
 		{
 			name:     "street",
-			filter:   GeoObjectFilter{StreetID: &f.streetA},
+			filter:   domain.GeoObjectFilter{StreetID: &f.streetA},
 			expected: []string{bench, hydrantNorth},
 		},
 		{
 			name:     "house number",
-			filter:   GeoObjectFilter{HouseNumberID: &f.houseA1},
+			filter:   domain.GeoObjectFilter{HouseNumberID: &f.houseA1},
 			expected: []string{hydrantNorth},
 		},
 		{
 			name:     "group and street combine",
-			filter:   GeoObjectFilter{Group: hydrants, StreetID: &f.streetB},
+			filter:   domain.GeoObjectFilter{Group: hydrants, StreetID: &f.streetB},
 			expected: []string{hydrantSouth},
 		},
 	}
@@ -325,8 +285,8 @@ func TestGeoObjectStore_ReferenceDeletion(t *testing.T) {
 	f := newGeoObjectFixture(t)
 	ctx := t.Context()
 
-	onHouse := f.create(t, GeoObject{Name: "On house", Group: "g-" + f.tag, StreetID: f.streetA, HouseNumberID: &f.houseA1})
-	onStreetB := f.create(t, GeoObject{Name: "On street B", Group: "g-" + f.tag, StreetID: f.streetB})
+	onHouse := f.create(t, domain.GeoObject{Name: "On house", Group: "g-" + f.tag, StreetID: f.streetA, HouseNumberID: &f.houseA1})
+	onStreetB := f.create(t, domain.GeoObject{Name: "On street B", Group: "g-" + f.tag, StreetID: f.streetB})
 
 	// Deleting a house number keeps the geo object on its street.
 	if err := f.houseNumbers.Delete(ctx, f.houseA1); err != nil {
@@ -347,7 +307,7 @@ func TestGeoObjectStore_ReferenceDeletion(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := f.geoObjects.Get(ctx, onStreetB.ID); !errors.Is(err, ErrNotFound) {
+	if _, err := f.geoObjects.Get(ctx, onStreetB.ID); !errors.Is(err, domain.ErrNotFound) {
 		t.Errorf("Get after street delete: error = %v, want ErrNotFound", err)
 	}
 }
@@ -357,7 +317,7 @@ func TestGeoObjectStore_UpsertByExternalID(t *testing.T) {
 
 	f := newGeoObjectFixture(t)
 	externalID := "test:" + f.tag + ":1"
-	g := GeoObject{Name: "Synced", Group: "sync-" + f.tag, StreetID: f.streetA, Latitude: 50, Longitude: 7}
+	g := domain.GeoObject{Name: "Synced", Group: "sync-" + f.tag, StreetID: f.streetA, Latitude: 50, Longitude: 7}
 
 	created, isNew, err := f.geoObjects.UpsertByExternalID(t.Context(), externalID, g)
 	if err != nil || !isNew {
@@ -389,16 +349,16 @@ func TestGeoObjectStore_ExternalIDListAndDelete(t *testing.T) {
 	prefix := "test:" + f.tag + ":"
 	externalID := prefix + "1"
 
-	synced := f.create(t, GeoObject{Name: "Synced", Group: "sync-" + f.tag, StreetID: f.streetA, ExternalID: &externalID})
-	f.create(t, GeoObject{Name: "Other", Group: "sync-" + f.tag, StreetID: f.streetA})
+	synced := f.create(t, domain.GeoObject{Name: "Synced", Group: "sync-" + f.tag, StreetID: f.streetA, ExternalID: &externalID})
+	f.create(t, domain.GeoObject{Name: "Other", Group: "sync-" + f.tag, StreetID: f.streetA})
 
-	listed, err := f.geoObjects.List(t.Context(), GeoObjectFilter{ExternalIDPrefix: prefix})
+	listed, err := f.geoObjects.List(t.Context(), domain.GeoObjectFilter{ExternalIDPrefix: prefix})
 	if err != nil || len(listed) != 1 || listed[0].ID != synced.ID {
 		t.Fatalf("List by prefix = (%+v, %v), want only %s", listed, err, synced.ID)
 	}
 
-	duplicate := GeoObject{Name: "Dup", Group: "sync-" + f.tag, StreetID: f.streetA, ExternalID: &externalID}
-	if _, err := f.geoObjects.Create(t.Context(), duplicate); !errors.Is(err, ErrExternalIDTaken) {
+	duplicate := domain.GeoObject{Name: "Dup", Group: "sync-" + f.tag, StreetID: f.streetA, ExternalID: &externalID}
+	if _, err := f.geoObjects.Create(t.Context(), duplicate); !errors.Is(err, domain.ErrExternalIDTaken) {
 		t.Errorf("Create with taken external ID = %v, want ErrExternalIDTaken", err)
 	}
 
@@ -406,7 +366,7 @@ func TestGeoObjectStore_ExternalIDListAndDelete(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := f.geoObjects.DeleteByExternalID(t.Context(), externalID); !errors.Is(err, ErrNotFound) {
+	if err := f.geoObjects.DeleteByExternalID(t.Context(), externalID); !errors.Is(err, domain.ErrNotFound) {
 		t.Errorf("second DeleteByExternalID = %v, want ErrNotFound", err)
 	}
 }
@@ -419,12 +379,12 @@ func TestGeoObjectStore_DeleteMany(t *testing.T) {
 	group := "bulk-" + f.tag
 	externalID := "test:" + f.tag + ":bulk"
 
-	byID := f.create(t, GeoObject{Name: "By ID", Group: group, StreetID: f.streetA})
-	byExternalID := f.create(t, GeoObject{Name: "By external ID", Group: group, StreetID: f.streetA, ExternalID: &externalID})
-	both := f.create(t, GeoObject{Name: "Both", Group: group, StreetID: f.streetB})
-	kept := f.create(t, GeoObject{Name: "Kept", Group: group, StreetID: f.streetB})
+	byID := f.create(t, domain.GeoObject{Name: "By ID", Group: group, StreetID: f.streetA})
+	byExternalID := f.create(t, domain.GeoObject{Name: "By external ID", Group: group, StreetID: f.streetA, ExternalID: &externalID})
+	both := f.create(t, domain.GeoObject{Name: "Both", Group: group, StreetID: f.streetB})
+	kept := f.create(t, domain.GeoObject{Name: "Kept", Group: group, StreetID: f.streetB})
 
-	refs := GeoObjectRefs{
+	refs := domain.GeoObjectRefs{
 		// both is named twice and uuid.New() matches nothing; neither may
 		// inflate the count.
 		IDs:         []uuid.UUID{byID.ID, both.ID, both.ID, uuid.New()},
@@ -436,8 +396,8 @@ func TestGeoObjectStore_DeleteMany(t *testing.T) {
 		t.Fatalf("DeleteMany = (%d, %v), want (3, nil)", deleted, err)
 	}
 
-	for _, g := range []GeoObject{byID, byExternalID, both} {
-		if _, err := f.geoObjects.Get(ctx, g.ID); !errors.Is(err, ErrNotFound) {
+	for _, g := range []domain.GeoObject{byID, byExternalID, both} {
+		if _, err := f.geoObjects.Get(ctx, g.ID); !errors.Is(err, domain.ErrNotFound) {
 			t.Errorf("Get(%s) after DeleteMany: error = %v, want ErrNotFound", g.Name, err)
 		}
 	}
@@ -446,32 +406,5 @@ func TestGeoObjectStore_DeleteMany(t *testing.T) {
 
 	if deleted, err := f.geoObjects.DeleteMany(ctx, refs); err != nil || deleted != 0 {
 		t.Errorf("repeated DeleteMany = (%d, %v), want (0, nil)", deleted, err)
-	}
-}
-
-func TestGeoObjectRefs_Validate(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name      string
-		refs      GeoObjectRefs
-		expectErr bool
-	}{
-		{name: "ids only", refs: GeoObjectRefs{IDs: []uuid.UUID{uuid.New()}}},
-		{name: "external ids only", refs: GeoObjectRefs{ExternalIDs: []string{"a"}}},
-		{name: "empty", refs: GeoObjectRefs{}, expectErr: true},
-		{name: "nil id", refs: GeoObjectRefs{IDs: []uuid.UUID{uuid.Nil}}, expectErr: true},
-		{name: "empty external id", refs: GeoObjectRefs{ExternalIDs: []string{""}}, expectErr: true},
-		{name: "too many", refs: GeoObjectRefs{IDs: make([]uuid.UUID, MaxBulkDeleteGeoObjects), ExternalIDs: []string{"a"}}, expectErr: true},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			if err := tt.refs.Validate(); (err != nil) != tt.expectErr {
-				t.Errorf("Validate() error = %v, expectErr %v", err, tt.expectErr)
-			}
-		})
 	}
 }

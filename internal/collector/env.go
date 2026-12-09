@@ -14,7 +14,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"nilswitt.dev/tmd-address/internal/collector/contract"
+	"nilswitt.dev/tmd-address/internal/domain/contract"
 )
 
 // passthroughEnv lists the variables a collector inherits from the app. All

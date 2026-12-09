@@ -10,9 +10,11 @@ import (
 	"sync"
 	"time"
 
+	"nilswitt.dev/tmd-address/internal/domain"
+
 	"github.com/google/uuid"
 
-	"nilswitt.dev/tmd-address/internal/collector/contract"
+	"nilswitt.dev/tmd-address/internal/domain/contract"
 	"nilswitt.dev/tmd-address/internal/store"
 )
 
@@ -88,13 +90,13 @@ func NewRunner(cs *store.CollectorStore, cfg Config) *Runner {
 // log, whenever it starts, changes phase, saves more of its log, or ends.
 // The channel is closed after unsubscribe, or early when the subscriber
 // falls behind; it then has missed updates and should reload the runs.
-func (r *Runner) Subscribe() (runs <-chan store.CollectorRun, unsubscribe func()) {
+func (r *Runner) Subscribe() (runs <-chan domain.CollectorRun, unsubscribe func()) {
 	return r.events.subscribe()
 }
 
 // Reload scans the collectors folder, records what it found, and returns
 // every known collector.
-func (r *Runner) Reload(ctx context.Context) ([]store.Collector, error) {
+func (r *Runner) Reload(ctx context.Context) ([]domain.Collector, error) {
 	r.reloadMu.Lock()
 	defer r.reloadMu.Unlock()
 
@@ -113,23 +115,23 @@ func (r *Runner) Reload(ctx context.Context) ([]store.Collector, error) {
 // Start begins a run of the collector and returns it while it runs. It
 // returns store.ErrNotFound, ErrUnavailable, a *MissingSettingsError, or
 // store.ErrRunActive.
-func (r *Runner) Start(ctx context.Context, collectorID, triggeredBy string) (store.CollectorRun, error) {
+func (r *Runner) Start(ctx context.Context, collectorID, triggeredBy string) (domain.CollectorRun, error) {
 	c, err := r.store.Get(ctx, collectorID)
 	if err != nil {
-		return store.CollectorRun{}, err
+		return domain.CollectorRun{}, err
 	}
 
-	if c.Status != store.CollectorOK {
-		return store.CollectorRun{}, ErrUnavailable
+	if c.Status != domain.CollectorOK {
+		return domain.CollectorRun{}, ErrUnavailable
 	}
 
 	if missing := c.MissingRequiredSettings(); len(missing) > 0 {
-		return store.CollectorRun{}, &MissingSettingsError{Keys: missing}
+		return domain.CollectorRun{}, &MissingSettingsError{Keys: missing}
 	}
 
 	run, err := r.store.CreateRun(ctx, collectorID, triggeredBy)
 	if err != nil {
-		return store.CollectorRun{}, err
+		return domain.CollectorRun{}, err
 	}
 
 	// The run outlives the request that started it.
@@ -177,11 +179,11 @@ func (r *Runner) Wait() {
 }
 
 // execute runs the collector, syncs its output and records the outcome.
-func (r *Runner) execute(ctx context.Context, run store.CollectorRun, c store.Collector) {
+func (r *Runner) execute(ctx context.Context, run domain.CollectorRun, c domain.Collector) {
 	outcome := r.collectAndSync(ctx, run, c)
 
 	if errors.Is(context.Cause(ctx), errCancelled) {
-		outcome.Status, outcome.Stats, outcome.Issues = store.RunCancelled, nil, nil
+		outcome.Status, outcome.Stats, outcome.Issues = domain.RunCancelled, nil, nil
 		outcome.Error = new("cancelled")
 	}
 
@@ -197,9 +199,9 @@ func (r *Runner) execute(ctx context.Context, run store.CollectorRun, c store.Co
 	slog.InfoContext(ctx, "collector run finished", "collector", c.ID, "run", run.ID, "status", outcome.Status)
 }
 
-func (r *Runner) collectAndSync(ctx context.Context, run store.CollectorRun, c store.Collector) store.RunOutcome {
-	failed := func(format string, args ...any) store.RunOutcome {
-		return store.RunOutcome{Status: store.RunFailed, Error: new(fmt.Sprintf(format, args...))}
+func (r *Runner) collectAndSync(ctx context.Context, run domain.CollectorRun, c domain.Collector) domain.RunOutcome {
+	failed := func(format string, args ...any) domain.RunOutcome {
+		return domain.RunOutcome{Status: domain.RunFailed, Error: new(fmt.Sprintf(format, args...))}
 	}
 
 	env, err := collectEnv(baseEnv(os.LookupEnv, c.ID), run.ID, c.SettingsSchema, c.Settings)
@@ -218,40 +220,40 @@ func (r *Runner) collectAndSync(ctx context.Context, run store.CollectorRun, c s
 	stopLog()
 	cancel()
 
-	outcome := store.RunOutcome{Log: result.log}
+	outcome := domain.RunOutcome{Log: result.log}
 	if result.exitCode >= 0 {
 		outcome.ExitCode = &result.exitCode
 	}
 
 	switch {
 	case err != nil:
-		outcome.Status, outcome.Error = store.RunFailed, new(err.Error())
+		outcome.Status, outcome.Error = domain.RunFailed, new(err.Error())
 		return outcome
 	case result.exitCode != 0:
-		outcome.Status, outcome.Error = store.RunFailed, new(fmt.Sprintf("the collector exited with status %d", result.exitCode))
+		outcome.Status, outcome.Error = domain.RunFailed, new(fmt.Sprintf("the collector exited with status %d", result.exitCode))
 		return outcome
 	}
 
 	out, err := contract.DecodeOutput(result.stdout)
 	if err != nil {
-		outcome.Status, outcome.Error = store.RunFailed, new(err.Error())
+		outcome.Status, outcome.Error = domain.RunFailed, new(err.Error())
 		return outcome
 	}
 
-	if err := r.store.SetRunPhase(ctx, run.ID, store.PhaseApplying); err != nil {
+	if err := r.store.SetRunPhase(ctx, run.ID, domain.PhaseApplying); err != nil {
 		slog.ErrorContext(ctx, "collector run phase could not be recorded", "collector", c.ID, "run", run.ID, "error", err)
 	} else {
-		run.Phase = new(store.PhaseApplying)
+		run.Phase = new(domain.PhaseApplying)
 		r.events.publish(run)
 	}
 
-	stats, issues, err := r.store.Sync(ctx, c.ID, out, store.SyncOptions{GeoMaxDistanceMeters: r.cfg.GeoMaxDistanceMeters})
+	stats, issues, err := r.store.Sync(ctx, c.ID, out, domain.SyncOptions{GeoMaxDistanceMeters: r.cfg.GeoMaxDistanceMeters})
 	if err != nil {
-		outcome.Status, outcome.Error = store.RunFailed, new("apply the output: "+err.Error())
+		outcome.Status, outcome.Error = domain.RunFailed, new("apply the output: "+err.Error())
 		return outcome
 	}
 
-	outcome.Status, outcome.Stats, outcome.Issues = store.RunSucceeded, &stats, issues
+	outcome.Status, outcome.Stats, outcome.Issues = domain.RunSucceeded, &stats, issues
 
 	return outcome
 }
@@ -260,7 +262,7 @@ func (r *Runner) collectAndSync(ctx context.Context, run store.CollectorRun, c s
 // while it changes, so the log can be read before the run ends, and tells
 // subscribers each time. The returned func stops it and waits until it has
 // stopped.
-func (r *Runner) streamLog(ctx context.Context, run store.CollectorRun, buf *tailBuffer) (stop func()) {
+func (r *Runner) streamLog(ctx context.Context, run domain.CollectorRun, buf *tailBuffer) (stop func()) {
 	interval := r.cfg.LogFlushInterval
 	if interval <= 0 {
 		interval = logFlushInterval

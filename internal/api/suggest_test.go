@@ -8,6 +8,8 @@ import (
 	"os"
 	"testing"
 
+	"nilswitt.dev/tmd-address/internal/domain"
+
 	"github.com/google/uuid"
 
 	"nilswitt.dev/tmd-address/internal/store"
@@ -46,14 +48,14 @@ func TestSuggestReverse(t *testing.T) {
 	t.Parallel()
 
 	a := "b"
-	street := store.Street{Name: "Hauptstraße", District: "Mitte", City: "Bonn", Country: "Germany"}
-	number := store.HouseNumber{Number: 12, NumberAddition: &a, Postcode: "53111", Latitude: 50.1, Longitude: 7.1}
+	street := domain.Street{Name: "Hauptstraße", District: "Mitte", City: "Bonn", Country: "Germany"}
+	number := domain.HouseNumber{Number: 12, NumberAddition: &a, Postcode: "53111", Latitude: 50.1, Longitude: 7.1}
 
 	got := suggestReverse(
-		[]store.NearbyHouseNumber{{HouseNumber: number, Street: street, DistanceMeters: 4}},
-		[]store.NearbyGeoObject{
-			{GeoObject: store.GeoObject{Name: "H1", Group: "Hydrants", Latitude: 50.2, Longitude: 7.2}, Street: street, HouseNumber: &number, DistanceMeters: 9},
-			{GeoObject: store.GeoObject{Name: "H2", Group: "Hydrants"}, Street: street, DistanceMeters: 12},
+		[]domain.NearbyHouseNumber{{HouseNumber: number, Street: street, DistanceMeters: 4}},
+		[]domain.NearbyGeoObject{
+			{GeoObject: domain.GeoObject{Name: "H1", Group: "Hydrants", Latitude: 50.2, Longitude: 7.2}, Street: street, HouseNumber: &number, DistanceMeters: 9},
+			{GeoObject: domain.GeoObject{Name: "H2", Group: "Hydrants"}, Street: street, DistanceMeters: 12},
 		},
 	)
 
@@ -98,9 +100,9 @@ func TestSuggestRoutes(t *testing.T) {
 	tag := uuid.NewString()
 	city := "Routecity " + tag
 
-	results, err := store.NewBulkStore(db).Create(t.Context(), []store.BulkStreetInput{{
+	results, err := store.NewBulkStore(db).Create(t.Context(), []domain.BulkStreetInput{{
 		City: city, District: "Mitte", Name: "Routeweg " + tag, Country: "Germany", Latitude: 50, Longitude: 7,
-		HouseNumbers: []store.BulkHouseNumberInput{{Number: 3, Postcode: "53111", Latitude: 50, Longitude: 7}},
+		HouseNumbers: []domain.BulkHouseNumberInput{{Number: 3, Postcode: "53111", Latitude: 50, Longitude: 7}},
 	}})
 	if err != nil {
 		t.Fatal(err)

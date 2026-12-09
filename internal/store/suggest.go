@@ -6,6 +6,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"nilswitt.dev/tmd-address/internal/domain"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -28,59 +30,13 @@ const (
 	maxStreetsForNumbers = 5
 )
 
-// SuggestQuery is what an address form holds while one of its fields is
-// typed into. Name is the text of that field; Street, City and District are
-// what is filled in already. Empty fields do not filter.
-type SuggestQuery struct {
-	Name     string
-	Street   string
-	City     string
-	District string
-}
-
-func (q SuggestQuery) trimmed() SuggestQuery {
-	return SuggestQuery{
+func trimmed(q domain.SuggestQuery) domain.SuggestQuery {
+	return domain.SuggestQuery{
 		Name:     strings.TrimSpace(q.Name),
 		Street:   strings.TrimSpace(q.Street),
 		City:     strings.TrimSpace(q.City),
 		District: strings.TrimSpace(q.District),
 	}
-}
-
-// StreetSuggestion is a street offered for a street field.
-type StreetSuggestion struct {
-	Name      string  `json:"name"`
-	District  string  `json:"district"`
-	City      string  `json:"city"`
-	Country   string  `json:"country"`
-	Latitude  float64 `json:"latitude"`
-	Longitude float64 `json:"longitude"`
-}
-
-// HouseNumberSuggestion is a house number offered for a street.
-type HouseNumberSuggestion struct {
-	// Number is the number with its addition, e.g. "12a".
-	Number    string  `json:"number"`
-	Postcode  string  `json:"postcode"`
-	Latitude  float64 `json:"latitude"`
-	Longitude float64 `json:"longitude"`
-}
-
-// GeoObjectSuggestion is a geo object with its address. Latitude and
-// Longitude are the object's own position.
-type GeoObjectSuggestion struct {
-	Name   string `json:"name"`
-	Group  string `json:"group"`
-	Street string `json:"street"`
-	// HouseNumber is the number with its addition, empty if the object has
-	// none.
-	HouseNumber string  `json:"house_number"`
-	Postcode    string  `json:"postcode"`
-	District    string  `json:"district"`
-	City        string  `json:"city"`
-	Country     string  `json:"country"`
-	Latitude    float64 `json:"latitude"`
-	Longitude   float64 `json:"longitude"`
 }
 
 // SuggestStore suggests addresses while an address form is typed into: the
@@ -98,7 +54,7 @@ func NewSuggestStore(db *pgxpool.Pool) *SuggestStore {
 // likeArgs are the patterns of a suggestion query: @contains and @prefix for
 // the typed name, @city and @district for exact (case-insensitive) matches,
 // empty when not filtering.
-func likeArgs(q SuggestQuery, limit int) pgx.NamedArgs {
+func likeArgs(q domain.SuggestQuery, limit int) pgx.NamedArgs {
 	name := escapeLike(q.Name)
 
 	return pgx.NamedArgs{
@@ -122,14 +78,14 @@ LIMIT @limit`
 
 // Streets suggests the streets whose name contains q.Name, in q.City and
 // q.District when set; none while q.Name is shorter than MinSuggestQuery.
-func (st *SuggestStore) Streets(ctx context.Context, q SuggestQuery) ([]StreetSuggestion, error) {
-	q = q.trimmed()
+func (st *SuggestStore) Streets(ctx context.Context, q domain.SuggestQuery) ([]domain.StreetSuggestion, error) {
+	q = trimmed(q)
 
 	if utf8.RuneCountInString(q.Name) < MinSuggestQuery {
-		return []StreetSuggestion{}, nil
+		return []domain.StreetSuggestion{}, nil
 	}
 
-	return queryAll[StreetSuggestion](ctx, st.db, suggestStreetsQuery, likeArgs(q, MaxSuggestions))
+	return queryAll[domain.StreetSuggestion](ctx, st.db, suggestStreetsQuery, likeArgs(q, MaxSuggestions))
 }
 
 const suggestCitiesQuery = `
@@ -142,8 +98,8 @@ LIMIT @limit`
 
 // Cities suggests the cities whose name contains q.Name, every city while it
 // is empty.
-func (st *SuggestStore) Cities(ctx context.Context, q SuggestQuery) ([]string, error) {
-	return queryColumn[string](ctx, st.db, suggestCitiesQuery, likeArgs(q.trimmed(), MaxSuggestions))
+func (st *SuggestStore) Cities(ctx context.Context, q domain.SuggestQuery) ([]string, error) {
+	return queryColumn[string](ctx, st.db, suggestCitiesQuery, likeArgs(trimmed(q), MaxSuggestions))
 }
 
 const suggestDistrictsQuery = `
@@ -157,8 +113,8 @@ LIMIT @limit`
 
 // Districts suggests the districts whose name contains q.Name, in q.City when
 // set.
-func (st *SuggestStore) Districts(ctx context.Context, q SuggestQuery) ([]District, error) {
-	return queryAll[District](ctx, st.db, suggestDistrictsQuery, likeArgs(q.trimmed(), MaxSuggestions))
+func (st *SuggestStore) Districts(ctx context.Context, q domain.SuggestQuery) ([]domain.District, error) {
+	return queryAll[domain.District](ctx, st.db, suggestDistrictsQuery, likeArgs(trimmed(q), MaxSuggestions))
 }
 
 // suggestHouseNumbersQuery matches the street name in full: a substring
@@ -201,10 +157,10 @@ func HouseNumberText(n int, addition *string) string {
 // HouseNumbers suggests the house numbers of the streets named q.Street,
 // ignoring case, in q.City and q.District when set, in numeric order and
 // each number once; none without a street.
-func (st *SuggestStore) HouseNumbers(ctx context.Context, q SuggestQuery) ([]HouseNumberSuggestion, error) {
-	q = q.trimmed()
+func (st *SuggestStore) HouseNumbers(ctx context.Context, q domain.SuggestQuery) ([]domain.HouseNumberSuggestion, error) {
+	q = trimmed(q)
 
-	out := []HouseNumberSuggestion{}
+	out := []domain.HouseNumberSuggestion{}
 	if q.Street == "" {
 		return out, nil
 	}
@@ -218,7 +174,7 @@ func (st *SuggestStore) HouseNumbers(ctx context.Context, q SuggestQuery) ([]Hou
 	}
 
 	for _, r := range rows {
-		n := HouseNumberSuggestion{
+		n := domain.HouseNumberSuggestion{
 			Number: HouseNumberText(r.Number, r.NumberAddition), Postcode: r.Postcode,
 			Latitude: r.Latitude, Longitude: r.Longitude,
 		}
@@ -268,10 +224,10 @@ type geoObjectRow struct {
 // GeoObjects suggests the geo objects whose name contains q.Name, on streets
 // in q.City and q.District when set, each with its address; none while
 // q.Name is shorter than MinSuggestQuery.
-func (st *SuggestStore) GeoObjects(ctx context.Context, q SuggestQuery) ([]GeoObjectSuggestion, error) {
-	q = q.trimmed()
+func (st *SuggestStore) GeoObjects(ctx context.Context, q domain.SuggestQuery) ([]domain.GeoObjectSuggestion, error) {
+	q = trimmed(q)
 
-	out := []GeoObjectSuggestion{}
+	out := []domain.GeoObjectSuggestion{}
 	if utf8.RuneCountInString(q.Name) < MinSuggestQuery {
 		return out, nil
 	}
@@ -282,7 +238,7 @@ func (st *SuggestStore) GeoObjects(ctx context.Context, q SuggestQuery) ([]GeoOb
 	}
 
 	for _, r := range rows {
-		g := GeoObjectSuggestion{
+		g := domain.GeoObjectSuggestion{
 			Name: r.Name, Group: r.GroupName,
 			Street: r.Street, District: r.District, City: r.City, Country: r.Country,
 			Latitude: r.Latitude, Longitude: r.Longitude,

@@ -3,6 +3,8 @@ package store
 import (
 	"fmt"
 
+	"nilswitt.dev/tmd-address/internal/domain"
+
 	"github.com/google/uuid"
 )
 
@@ -12,7 +14,7 @@ type hnKey struct {
 	number   numberKey
 }
 
-func keyOfHouseNumber(h *HouseNumber) hnKey {
+func keyOfHouseNumber(h *domain.HouseNumber) hnKey {
 	return hnKey{streetID: h.StreetID, number: numberKey{number: h.Number, addition: deref(h.NumberAddition)}}
 }
 
@@ -22,12 +24,12 @@ type houseNumberSync struct {
 
 	// byKey holds every stored house number on the collector's streets, and
 	// the collector's own wherever they are, by street and number.
-	byKey      map[hnKey]*HouseNumber
-	ownedByExt map[string]*HouseNumber
+	byKey      map[hnKey]*domain.HouseNumber
+	ownedByExt map[string]*domain.HouseNumber
 	// foreignByExt holds house numbers not owned by the collector that share
 	// an external ID with an address of the output.
-	foreignByExt map[string]*HouseNumber
-	owned        []*HouseNumber
+	foreignByExt map[string]*domain.HouseNumber
+	owned        []*domain.HouseNumber
 	claimed      map[uuid.UUID]bool
 }
 
@@ -36,11 +38,11 @@ type houseNumberSync struct {
 type houseNumberOp struct {
 	group  *streetGroup
 	addr   plannedAddress
-	target *HouseNumber
+	target *domain.HouseNumber
 	adopt  bool
 }
 
-func (s *syncer) ownsHouseNumber(h *HouseNumber) bool {
+func (s *syncer) ownsHouseNumber(h *domain.HouseNumber) bool {
 	return h.CollectorID != nil && *h.CollectorID == s.collectorID
 }
 
@@ -106,7 +108,7 @@ func (s *syncer) syncHouseNumbers(groups []*streetGroup) error {
 }
 
 func (s *syncer) loadHouseNumbers(groups []*streetGroup) (*houseNumberSync, error) {
-	rows, err := queryAll[HouseNumber](s.ctx, s.tx, "SELECT "+houseNumberColumns+` FROM house_numbers
+	rows, err := queryAll[domain.HouseNumber](s.ctx, s.tx, "SELECT "+houseNumberColumns+` FROM house_numbers
 		WHERE collector_id = $1 OR street_id IN (SELECT id FROM streets WHERE collector_id = $1)`, s.collectorID)
 	if err != nil {
 		return nil, err
@@ -114,9 +116,9 @@ func (s *syncer) loadHouseNumbers(groups []*streetGroup) (*houseNumberSync, erro
 
 	hs := &houseNumberSync{
 		syncer:       s,
-		byKey:        make(map[hnKey]*HouseNumber, len(rows)),
-		ownedByExt:   map[string]*HouseNumber{},
-		foreignByExt: map[string]*HouseNumber{},
+		byKey:        make(map[hnKey]*domain.HouseNumber, len(rows)),
+		ownedByExt:   map[string]*domain.HouseNumber{},
+		foreignByExt: map[string]*domain.HouseNumber{},
 		claimed:      map[uuid.UUID]bool{},
 	}
 
@@ -143,7 +145,7 @@ func (s *syncer) loadHouseNumbers(groups []*streetGroup) (*houseNumberSync, erro
 		}
 	}
 
-	var foreignRows []HouseNumber
+	var foreignRows []domain.HouseNumber
 	if err := findIn(s.ctx, s.tx, &foreignRows, "SELECT "+houseNumberColumns+" FROM house_numbers", "external_id", externalIDs, foreign, s.collectorID); err != nil {
 		return nil, err
 	}
@@ -158,7 +160,7 @@ func (s *syncer) loadHouseNumbers(groups []*streetGroup) (*houseNumberSync, erro
 // match finds the stored house number for a, by external ID and then by
 // number on the matched street. It returns a reason and the conflicting row
 // when a can't be synced.
-func (hs *houseNumberSync) match(g *streetGroup, a plannedAddress) (op houseNumberOp, conflict *HouseNumber, reason string) {
+func (hs *houseNumberSync) match(g *streetGroup, a plannedAddress) (op houseNumberOp, conflict *domain.HouseNumber, reason string) {
 	op = houseNumberOp{group: g, addr: a}
 	ext := a.addr.HouseNumberExternalID
 
@@ -194,10 +196,10 @@ func (hs *houseNumberSync) match(g *streetGroup, a plannedAddress) (op houseNumb
 	return op, nil, ""
 }
 
-func (hs *houseNumberSync) conflict(a plannedAddress, row *HouseNumber, reason string) {
+func (hs *houseNumberSync) conflict(a plannedAddress, row *domain.HouseNumber, reason string) {
 	hs.stats.HouseNumbers.Conflicts++
 
-	issue := SyncIssue{Kind: IssueConflict, Entity: EntityAddress, Index: &a.index, Key: describeAddress(a.addr), Reason: reason}
+	issue := domain.SyncIssue{Kind: domain.IssueConflict, Entity: domain.EntityAddress, Index: &a.index, Key: describeAddress(a.addr), Reason: reason}
 	if row != nil {
 		issue.RowID = &row.ID
 	}
@@ -205,7 +207,7 @@ func (hs *houseNumberSync) conflict(a plannedAddress, row *HouseNumber, reason s
 	hs.issues.add(issue)
 }
 
-func (hs *houseNumberSync) describe(h *HouseNumber) string {
+func (hs *houseNumberSync) describe(h *domain.HouseNumber) string {
 	street := "unknown street"
 	if st := hs.ownedStreets.byID[h.StreetID]; st != nil {
 		street = describeStreet(streetKeyOf(st))
@@ -244,8 +246,8 @@ func (hs *houseNumberSync) removeStale() error {
 		case held[h.ID]:
 			released = append(released, h.ID)
 			h.CollectorID, h.ExternalID = nil, nil
-			hs.issues.add(SyncIssue{
-				Kind: IssueReleased, Entity: EntityHouseNumber, Key: hs.describe(h), RowID: &h.ID,
+			hs.issues.add(domain.SyncIssue{
+				Kind: domain.IssueReleased, Entity: domain.EntityHouseNumber, Key: hs.describe(h), RowID: &h.ID,
 				Reason: "no longer returned, but geo objects of others point to it; it is now a manual house number",
 			})
 		default:
@@ -287,8 +289,8 @@ func (hs *houseNumberSync) update(op houseNumberOp) error {
 	switch {
 	case op.adopt:
 		hs.stats.HouseNumbers.Adopted++
-		hs.issues.add(SyncIssue{
-			Kind: IssueAdopted, Entity: EntityHouseNumber, Index: &op.addr.index, Key: describeAddress(a), RowID: &h.ID,
+		hs.issues.add(domain.SyncIssue{
+			Kind: domain.IssueAdopted, Entity: domain.EntityHouseNumber, Index: &op.addr.index, Key: describeAddress(a), RowID: &h.ID,
 			Reason: "a manually created house number on a street of this collector; the collector now owns it",
 		})
 	case len(changes) == 0:
@@ -312,7 +314,7 @@ func (hs *houseNumberSync) update(op houseNumberOp) error {
 // houseNumberChanges returns the columns of h that differ from the given
 // values.
 func houseNumberChanges(
-	h *HouseNumber, streetID uuid.UUID, number int, addition *string, postcode string, lat, lon float64, ext *string,
+	h *domain.HouseNumber, streetID uuid.UUID, number int, addition *string, postcode string, lat, lon float64, ext *string,
 ) map[string]any {
 	changes := map[string]any{}
 
@@ -340,7 +342,7 @@ func houseNumberChanges(
 }
 
 func (hs *houseNumberSync) insert(ops []houseNumberOp) error {
-	rows := make([]HouseNumber, 0, len(ops))
+	rows := make([]domain.HouseNumber, 0, len(ops))
 
 	for _, op := range ops {
 		a := op.addr.addr
@@ -351,7 +353,7 @@ func (hs *houseNumberSync) insert(ops []houseNumberOp) error {
 			continue
 		}
 
-		rows = append(rows, HouseNumber{
+		rows = append(rows, domain.HouseNumber{
 			StreetID: op.group.streetID, Number: a.Number, NumberAddition: a.NumberAddition, Postcode: a.Postcode,
 			Latitude: *a.Latitude, Longitude: *a.Longitude, CollectorID: &hs.collectorID, ExternalID: a.HouseNumberExternalID,
 		})

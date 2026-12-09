@@ -7,13 +7,14 @@ import (
 	"strings"
 	"time"
 
+	"nilswitt.dev/tmd-address/internal/domain"
+
 	"github.com/gin-gonic/gin"
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 
 	"nilswitt.dev/tmd-address/internal/collector"
-	"nilswitt.dev/tmd-address/internal/store"
 )
 
 const (
@@ -42,8 +43,8 @@ var errFellBehind = errors.New("fell behind")
 type collectorEvent struct {
 	// Type is "run": a run started, changed phase, saved more of its log,
 	// or ended.
-	Type string             `json:"type"`
-	Run  store.CollectorRun `json:"run"`
+	Type string              `json:"type"`
+	Run  domain.CollectorRun `json:"run"`
 }
 
 // isWebSocketUpgrade reports whether r is a WebSocket handshake.
@@ -131,7 +132,7 @@ func handleCollectorEvents(runner *collector.Runner, revoked TokenRevocations) g
 // sendCollectorEvents writes each run update to conn, pinging it while idle,
 // until ctx ends, a write fails, the subscription is dropped, or signedOut
 // reports at a ping that its token was revoked (errSignedOut).
-func sendCollectorEvents(ctx context.Context, conn *websocket.Conn, runs <-chan store.CollectorRun, signedOut func() bool) error {
+func sendCollectorEvents(ctx context.Context, conn *websocket.Conn, runs <-chan domain.CollectorRun, signedOut func() bool) error {
 	ping := time.NewTicker(eventsPingInterval)
 	defer ping.Stop()
 

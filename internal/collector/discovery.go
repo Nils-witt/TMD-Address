@@ -14,8 +14,9 @@ import (
 	"sync"
 	"time"
 
-	"nilswitt.dev/tmd-address/internal/collector/contract"
-	"nilswitt.dev/tmd-address/internal/store"
+	"nilswitt.dev/tmd-address/internal/domain"
+
+	"nilswitt.dev/tmd-address/internal/domain/contract"
 )
 
 // idPattern is what a collector ID, its filename up to the first dot, must
@@ -29,7 +30,7 @@ const maxErrorLog = 500
 // describeTimeout. Problems with single files make them invalid collectors
 // rather than errors; only an unreadable folder is an error, and a missing one
 // holds no collectors.
-func Discover(ctx context.Context, dir string, describeTimeout time.Duration) ([]store.Discovered, error) {
+func Discover(ctx context.Context, dir string, describeTimeout time.Duration) ([]domain.Discovered, error) {
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -51,13 +52,13 @@ func Discover(ctx context.Context, dir string, describeTimeout time.Duration) ([
 		byID[id] = append(byID[id], path)
 	}
 
-	found := make([]store.Discovered, 0, len(byID))
+	found := make([]domain.Discovered, 0, len(byID))
 
 	var wg sync.WaitGroup
 
 	for _, id := range slices.Sorted(maps.Keys(byID)) {
 		paths := byID[id]
-		found = append(found, store.Discovered{ID: id, Path: paths[0]})
+		found = append(found, domain.Discovered{ID: id, Path: paths[0]})
 		d := &found[len(found)-1]
 
 		switch {

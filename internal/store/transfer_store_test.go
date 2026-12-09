@@ -3,12 +3,14 @@ package store
 import (
 	"slices"
 	"testing"
+
+	"nilswitt.dev/tmd-address/internal/domain"
 )
 
 // inCity returns the part of e in city.
-func inCity(e Export, city string) Export {
+func inCity(e domain.Export, city string) domain.Export {
 	out := e
-	out.Streets = slices.DeleteFunc(slices.Clone(e.Streets), func(s ExportStreet) bool { return s.City != city })
+	out.Streets = slices.DeleteFunc(slices.Clone(e.Streets), func(s domain.ExportStreet) bool { return s.City != city })
 
 	return out
 }
@@ -21,15 +23,15 @@ func TestTransferExport_FiltersBySource(t *testing.T) {
 
 	tests := []struct {
 		name   string
-		filter SourceFilter
+		filter domain.SourceFilter
 		want   []string
 	}{
-		{"everything", SourceFilter{}, all},
-		{"manual rows", SourceFilter{Manual: true}, summary(manualStreet, "1")},
+		{"everything", domain.SourceFilter{}, all},
+		{"manual rows", domain.SourceFilter{Manual: true}, summary(manualStreet, "1")},
 		// The collector's geo object on the manual street brings that street
 		// and its house number along.
-		{"collector", SourceFilter{Collectors: []string{f.id}}, all},
-		{"other collector", SourceFilter{Collectors: []string{"none-" + f.id}}, nil},
+		{"collector", domain.SourceFilter{Collectors: []string{f.id}}, all},
+		{"other collector", domain.SourceFilter{Collectors: []string{"none-" + f.id}}, nil},
 	}
 
 	for _, tt := range tests {
@@ -56,10 +58,10 @@ func TestTransferExport_FiltersBySource(t *testing.T) {
 // is on the manual street) and moves them to a city of their own, with
 // geo objects of their own, so importing them creates new rows. It removes
 // those rows when t ends.
-func exportCopy(t *testing.T, f ownershipFixture) Export {
+func exportCopy(t *testing.T, f ownershipFixture) domain.Export {
 	t.Helper()
 
-	doc, err := NewTransferStore(f.db).Export(t.Context(), SourceFilter{Collectors: []string{f.id}})
+	doc, err := NewTransferStore(f.db).Export(t.Context(), domain.SourceFilter{Collectors: []string{f.id}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +84,7 @@ func exportCopy(t *testing.T, f ownershipFixture) Export {
 	return doc
 }
 
-func wantImportStats(t *testing.T, what string, got, want ImportEntityStats) {
+func wantImportStats(t *testing.T, what string, got, want domain.ImportEntityStats) {
 	t.Helper()
 
 	if got != want {
@@ -98,20 +100,20 @@ func TestTransferImport_CreatesThenMatches(t *testing.T) {
 	doc := exportCopy(t, f)
 	city := doc.Streets[0].City
 
-	dry, err := ts.Import(t.Context(), doc, ImportOptions{DryRun: true})
+	dry, err := ts.Import(t.Context(), doc, domain.ImportOptions{DryRun: true})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	wantImportStats(t, "dry run streets", dry.Streets, ImportEntityStats{Created: 2})
-	wantImportStats(t, "dry run house numbers", dry.HouseNumbers, ImportEntityStats{Created: 2})
-	wantImportStats(t, "dry run geo objects", dry.GeoObjects, ImportEntityStats{Created: 2})
+	wantImportStats(t, "dry run streets", dry.Streets, domain.ImportEntityStats{Created: 2})
+	wantImportStats(t, "dry run house numbers", dry.HouseNumbers, domain.ImportEntityStats{Created: 2})
+	wantImportStats(t, "dry run geo objects", dry.GeoObjects, domain.ImportEntityStats{Created: 2})
 
 	if count := countT(t, f.db, "SELECT count(*) FROM streets WHERE city = $1", city); count != 0 {
 		t.Fatalf("a dry run left %d streets", count)
 	}
 
-	created, err := ts.Import(t.Context(), doc, ImportOptions{})
+	created, err := ts.Import(t.Context(), doc, domain.ImportOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,35 +127,35 @@ func TestTransferImport_CreatesThenMatches(t *testing.T) {
 		t.Errorf("%d imported streets have a collector", owned)
 	}
 
-	again, err := ts.Import(t.Context(), doc, ImportOptions{})
+	again, err := ts.Import(t.Context(), doc, domain.ImportOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	wantImportStats(t, "streets again", again.Streets, ImportEntityStats{Unchanged: 2})
-	wantImportStats(t, "house numbers again", again.HouseNumbers, ImportEntityStats{Unchanged: 2})
-	wantImportStats(t, "geo objects again", again.GeoObjects, ImportEntityStats{Unchanged: 2})
+	wantImportStats(t, "streets again", again.Streets, domain.ImportEntityStats{Unchanged: 2})
+	wantImportStats(t, "house numbers again", again.HouseNumbers, domain.ImportEntityStats{Unchanged: 2})
+	wantImportStats(t, "geo objects again", again.GeoObjects, domain.ImportEntityStats{Unchanged: 2})
 
 	doc.Streets[0].HouseNumbers[0].Postcode = "99999"
 	doc.Streets[0].GeoObjects[0].Longitude++
 
-	skipped, err := ts.Import(t.Context(), doc, ImportOptions{Mode: ImportSkip})
+	skipped, err := ts.Import(t.Context(), doc, domain.ImportOptions{Mode: domain.ImportSkip})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	wantImportStats(t, "skipped house numbers", skipped.HouseNumbers, ImportEntityStats{Unchanged: 1, Skipped: 1})
-	wantImportStats(t, "skipped geo objects", skipped.GeoObjects, ImportEntityStats{Unchanged: 1, Skipped: 1})
+	wantImportStats(t, "skipped house numbers", skipped.HouseNumbers, domain.ImportEntityStats{Unchanged: 1, Skipped: 1})
+	wantImportStats(t, "skipped geo objects", skipped.GeoObjects, domain.ImportEntityStats{Unchanged: 1, Skipped: 1})
 
-	updated, err := ts.Import(t.Context(), doc, ImportOptions{Mode: ImportUpdate})
+	updated, err := ts.Import(t.Context(), doc, domain.ImportOptions{Mode: domain.ImportUpdate})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	wantImportStats(t, "updated house numbers", updated.HouseNumbers, ImportEntityStats{Unchanged: 1, Updated: 1})
-	wantImportStats(t, "updated geo objects", updated.GeoObjects, ImportEntityStats{Unchanged: 1, Updated: 1})
+	wantImportStats(t, "updated house numbers", updated.HouseNumbers, domain.ImportEntityStats{Unchanged: 1, Updated: 1})
+	wantImportStats(t, "updated geo objects", updated.GeoObjects, domain.ImportEntityStats{Unchanged: 1, Updated: 1})
 
-	h, err := queryOne[HouseNumber](t.Context(), f.db, "SELECT "+houseNumberColumns+` FROM house_numbers
+	h, err := queryOne[domain.HouseNumber](t.Context(), f.db, "SELECT "+houseNumberColumns+` FROM house_numbers
 		WHERE street_id IN (SELECT id FROM streets WHERE city = $1 AND name = $2) LIMIT 1`, city, doc.Streets[0].Name)
 	if err != nil || h.Postcode != "99999" {
 		t.Errorf("updated house number = %+v (err %v), want postcode 99999", h, err)
@@ -166,7 +168,7 @@ func TestTransferImport_LeavesCollectorRowsAlone(t *testing.T) {
 	f := newOwnershipFixture(t)
 	ts := NewTransferStore(f.db)
 
-	doc, err := ts.Export(t.Context(), SourceFilter{Collectors: []string{f.id}})
+	doc, err := ts.Export(t.Context(), domain.SourceFilter{Collectors: []string{f.id}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,15 +178,15 @@ func TestTransferImport_LeavesCollectorRowsAlone(t *testing.T) {
 		doc.Streets[i].Latitude++
 	}
 
-	result, err := ts.Import(t.Context(), doc, ImportOptions{Mode: ImportUpdate, Filter: SourceFilter{Collectors: []string{f.id}}})
+	result, err := ts.Import(t.Context(), doc, domain.ImportOptions{Mode: domain.ImportUpdate, Filter: domain.SourceFilter{Collectors: []string{f.id}}})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	// The manual street comes along for the collector's geo object on it,
 	// and so is updated; the collector's street is not.
-	wantImportStats(t, "streets", result.Streets, ImportEntityStats{Updated: 1, Skipped: 1})
-	wantImportStats(t, "geo objects", result.GeoObjects, ImportEntityStats{Unchanged: 2})
+	wantImportStats(t, "streets", result.Streets, domain.ImportEntityStats{Updated: 1, Skipped: 1})
+	wantImportStats(t, "geo objects", result.GeoObjects, domain.ImportEntityStats{Unchanged: 2})
 
 	if got := f.street(t, ownedStreet); got.Latitude != f.owned.Latitude {
 		t.Errorf("collector's street moved to %v, want %v", got.Latitude, f.owned.Latitude)

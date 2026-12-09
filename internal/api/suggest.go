@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"strconv"
 
+	"nilswitt.dev/tmd-address/internal/domain"
+
 	"github.com/gin-gonic/gin"
 
 	"nilswitt.dev/tmd-address/internal/store"
@@ -31,11 +33,11 @@ func registerSuggestRoutes(rg gin.IRouter, suggest *store.SuggestStore,
 
 // suggestHandler answers the JSON array list returns for the query's name,
 // street, city and district.
-func suggestHandler[T any](list func(context.Context, store.SuggestQuery) ([]T, error)) gin.HandlerFunc {
+func suggestHandler[T any](list func(context.Context, domain.SuggestQuery) ([]T, error)) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		query := c.Request.URL.Query()
 
-		found, err := list(c.Request.Context(), store.SuggestQuery{
+		found, err := list(c.Request.Context(), domain.SuggestQuery{
 			Name:     query.Get("name"),
 			Street:   query.Get("street"),
 			City:     query.Get("city"),
@@ -73,7 +75,7 @@ type suggestReverseAddress struct {
 // suggestReverseGeoObject is a geo object near the query point, its distance
 // measured to its own position.
 type suggestReverseGeoObject struct {
-	store.GeoObjectSuggestion
+	domain.GeoObjectSuggestion
 
 	DistanceMeters float64 `json:"distance_meters"`
 }
@@ -124,7 +126,7 @@ func handleSuggestReverse(houseNumbers *store.HouseNumberStore, geoObjects *stor
 }
 
 // suggestReverse flattens the nearest house numbers and geo objects.
-func suggestReverse(numbers []store.NearbyHouseNumber, objects []store.NearbyGeoObject) suggestReverseResult {
+func suggestReverse(numbers []domain.NearbyHouseNumber, objects []domain.NearbyGeoObject) suggestReverseResult {
 	out := suggestReverseResult{
 		Addresses:  make([]suggestReverseAddress, len(numbers)),
 		GeoObjects: make([]suggestReverseGeoObject, len(objects)),
@@ -142,7 +144,7 @@ func suggestReverse(numbers []store.NearbyHouseNumber, objects []store.NearbyGeo
 	}
 
 	for i, g := range objects {
-		o := store.GeoObjectSuggestion{
+		o := domain.GeoObjectSuggestion{
 			Name: g.GeoObject.Name, Group: g.GeoObject.Group,
 			Street: g.Street.Name, District: g.Street.District, City: g.Street.City, Country: g.Street.Country,
 			Latitude: g.GeoObject.Latitude, Longitude: g.GeoObject.Longitude,

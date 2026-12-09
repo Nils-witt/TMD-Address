@@ -7,7 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"nilswitt.dev/tmd-address/internal/collector/contract"
+	"nilswitt.dev/tmd-address/internal/domain"
+
+	"nilswitt.dev/tmd-address/internal/domain/contract"
 )
 
 func planAddr(street string, number int, lat, lon float64) contract.Address {
@@ -182,14 +184,14 @@ func TestIssueLog_CapsEachKind(t *testing.T) {
 
 	l := newIssueLog()
 	for range MaxRunIssues + 5 {
-		l.add(SyncIssue{Kind: IssueSkipped})
+		l.add(domain.SyncIssue{Kind: domain.IssueSkipped})
 	}
 
-	l.add(SyncIssue{Kind: IssueConflict})
+	l.add(domain.SyncIssue{Kind: domain.IssueConflict})
 
-	if len(l.list) != MaxRunIssues+1 || l.counts[IssueSkipped] != MaxRunIssues+5 {
+	if len(l.list) != MaxRunIssues+1 || l.counts[domain.IssueSkipped] != MaxRunIssues+5 {
 		t.Errorf("kept %d issues and counted %d skipped, want %d and %d",
-			len(l.list), l.counts[IssueSkipped], MaxRunIssues+1, MaxRunIssues+5)
+			len(l.list), l.counts[domain.IssueSkipped], MaxRunIssues+1, MaxRunIssues+5)
 	}
 }
 
@@ -221,14 +223,14 @@ func TestMergeSettings(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			var input SettingsInput
+			var input domain.SettingsInput
 			if err := json.Unmarshal([]byte(tt.input), &input); err != nil {
 				t.Fatal(err)
 			}
 
 			got, err := MergeSettings(schema, current, input)
 			if tt.wantErr {
-				if !errors.Is(err, ErrInvalidSettings) {
+				if !errors.Is(err, domain.ErrInvalidSettings) {
 					t.Errorf("err = %v, want ErrInvalidSettings", err)
 				}
 
@@ -244,23 +246,5 @@ func TestMergeSettings(t *testing.T) {
 				t.Errorf("settings = %s, want %s", b, tt.want)
 			}
 		})
-	}
-}
-
-func TestCollector_MissingRequiredSettings(t *testing.T) {
-	t.Parallel()
-
-	c := Collector{
-		SettingsSchema: []contract.SettingSpec{
-			{Key: "a", Required: true},
-			{Key: "b", Required: true, Default: json.RawMessage(`"d"`)},
-			{Key: "c", Required: true},
-			{Key: "d"},
-		},
-		Settings: map[string]json.RawMessage{"c": json.RawMessage(`"x"`)},
-	}
-
-	if got := c.MissingRequiredSettings(); len(got) != 1 || got[0] != "a" {
-		t.Errorf("MissingRequiredSettings = %v, want [a]", got)
 	}
 }

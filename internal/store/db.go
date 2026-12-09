@@ -11,14 +11,13 @@ import (
 	"strings"
 	"time"
 
+	"nilswitt.dev/tmd-address/internal/domain"
+
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
-
-// ErrNotFound is returned when the requested row does not exist.
-var ErrNotFound = errors.New("not found")
 
 // argLimit names the row limit in queries that take pgx.NamedArgs.
 const argLimit = "limit"
@@ -129,7 +128,7 @@ func execOne(ctx context.Context, q querier, sql string, args ...any) error {
 	}
 
 	if tag.RowsAffected() == 0 {
-		return ErrNotFound
+		return domain.ErrNotFound
 	}
 
 	return nil
@@ -138,7 +137,7 @@ func execOne(ctx context.Context, q querier, sql string, args ...any) error {
 // notFound maps pgx.ErrNoRows to ErrNotFound.
 func notFound(err error) error {
 	if errors.Is(err, pgx.ErrNoRows) {
-		return ErrNotFound
+		return domain.ErrNotFound
 	}
 
 	return err
@@ -230,7 +229,7 @@ func copyRows(ctx context.Context, tx pgx.Tx, table string, columns []string, ro
 }
 
 // copyStreets inserts streets, setting their IDs.
-func copyStreets(ctx context.Context, tx pgx.Tx, streets []Street) error {
+func copyStreets(ctx context.Context, tx pgx.Tx, streets []domain.Street) error {
 	rows := make([][]any, len(streets))
 
 	for i := range streets {
@@ -243,7 +242,7 @@ func copyStreets(ctx context.Context, tx pgx.Tx, streets []Street) error {
 }
 
 // copyHouseNumbers inserts house numbers, setting their IDs.
-func copyHouseNumbers(ctx context.Context, tx pgx.Tx, numbers []HouseNumber) error {
+func copyHouseNumbers(ctx context.Context, tx pgx.Tx, numbers []domain.HouseNumber) error {
 	rows := make([][]any, len(numbers))
 
 	for i := range numbers {
@@ -258,7 +257,7 @@ func copyHouseNumbers(ctx context.Context, tx pgx.Tx, numbers []HouseNumber) err
 }
 
 // copyGeoObjects inserts geo objects, setting their IDs.
-func copyGeoObjects(ctx context.Context, tx pgx.Tx, objects []GeoObject) error {
+func copyGeoObjects(ctx context.Context, tx pgx.Tx, objects []domain.GeoObject) error {
 	rows := make([][]any, len(objects))
 
 	for i := range objects {

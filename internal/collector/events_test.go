@@ -3,9 +3,9 @@ package collector
 import (
 	"testing"
 
-	"github.com/google/uuid"
+	"nilswitt.dev/tmd-address/internal/domain"
 
-	"nilswitt.dev/tmd-address/internal/store"
+	"github.com/google/uuid"
 )
 
 func TestBroadcasterDeliversWithoutIssuesAndLog(t *testing.T) {
@@ -18,12 +18,12 @@ func TestBroadcasterDeliversWithoutIssuesAndLog(t *testing.T) {
 	defer unsubA()
 	defer unsubC()
 
-	run := store.CollectorRun{
-		ID: uuid.New(), Status: store.RunRunning, Log: "output", Issues: []store.SyncIssue{{}},
+	run := domain.CollectorRun{
+		ID: uuid.New(), Status: domain.RunRunning, Log: "output", Issues: []domain.SyncIssue{{}},
 	}
 	b.publish(run)
 
-	for name, ch := range map[string]<-chan store.CollectorRun{"a": a, "c": c} {
+	for name, ch := range map[string]<-chan domain.CollectorRun{"a": a, "c": c} {
 		got := <-ch
 		if got.ID != run.ID || got.Log != "" || got.Issues != nil {
 			t.Errorf("subscriber %s got %+v, want run %s without issues and log", name, got, run.ID)
@@ -44,7 +44,7 @@ func TestBroadcasterUnsubscribe(t *testing.T) {
 		t.Fatal("channel still open after unsubscribe")
 	}
 
-	b.publish(store.CollectorRun{ID: uuid.New()}) // must not panic on a closed channel
+	b.publish(domain.CollectorRun{ID: uuid.New()}) // must not panic on a closed channel
 }
 
 func TestBroadcasterDropsSlowSubscriber(t *testing.T) {
@@ -56,7 +56,7 @@ func TestBroadcasterDropsSlowSubscriber(t *testing.T) {
 	defer unsubSlow()
 
 	for range eventBuffer + 1 {
-		b.publish(store.CollectorRun{ID: uuid.New()})
+		b.publish(domain.CollectorRun{ID: uuid.New()})
 	}
 
 	n := 0
@@ -72,7 +72,7 @@ func TestBroadcasterDropsSlowSubscriber(t *testing.T) {
 	fresh, unsubFresh := b.subscribe()
 	defer unsubFresh()
 
-	b.publish(store.CollectorRun{ID: uuid.New()})
+	b.publish(domain.CollectorRun{ID: uuid.New()})
 
 	if _, ok := <-fresh; !ok {
 		t.Error("fresh subscriber got no update")

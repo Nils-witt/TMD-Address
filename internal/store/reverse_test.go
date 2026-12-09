@@ -6,6 +6,8 @@ import (
 	"slices"
 	"testing"
 
+	"nilswitt.dev/tmd-address/internal/domain"
+
 	"github.com/google/uuid"
 )
 
@@ -46,14 +48,14 @@ func TestHouseNumberStore_Nearest(t *testing.T) {
 		{number: 3, dLat: -0.0005},
 	}
 
-	in := BulkStreetInput{City: "Reverse " + tag, District: "Mitte", Name: "Nahweg " + tag, Country: "Germany", Latitude: lat, Longitude: lon}
+	in := domain.BulkStreetInput{City: "Reverse " + tag, District: "Mitte", Name: "Nahweg " + tag, Country: "Germany", Latitude: lat, Longitude: lon}
 	for _, o := range offsets {
-		in.HouseNumbers = append(in.HouseNumbers, BulkHouseNumberInput{
+		in.HouseNumbers = append(in.HouseNumbers, domain.BulkHouseNumberInput{
 			Number: o.number, Postcode: "53111", Latitude: lat + o.dLat, Longitude: lon + o.dLon,
 		})
 	}
 
-	street := createBulk(t, db, []BulkStreetInput{in})[0].Street
+	street := createBulk(t, db, []domain.BulkStreetInput{in})[0].Street
 
 	tests := []struct {
 		name     string
@@ -112,14 +114,14 @@ func TestGeoObjectStore_Nearest(t *testing.T) {
 	in.Latitude, in.Longitude = lat, lon
 	// The house number lies away from the geo object at it, so a distance
 	// measured from the house number would rank the geo objects differently.
-	in.HouseNumbers = []BulkHouseNumberInput{{Number: 7, Postcode: "53111", Latitude: lat + 0.01, Longitude: lon}}
+	in.HouseNumbers = []domain.BulkHouseNumberInput{{Number: 7, Postcode: "53111", Latitude: lat + 0.01, Longitude: lon}}
 
-	result := createBulk(t, db, []BulkStreetInput{in})[0]
+	result := createBulk(t, db, []domain.BulkStreetInput{in})[0]
 	houseNumberID := result.HouseNumbers[0].ID
 	st := NewGeoObjectStore(db)
 
 	// "east" is ~6–9 m away, "north" ~11 m and "south" ~56 m.
-	for _, g := range []GeoObject{
+	for _, g := range []domain.GeoObject{
 		{Name: "north", HouseNumberID: &houseNumberID, Latitude: lat + 0.0001, Longitude: lon},
 		{Name: "east", Latitude: lat, Longitude: lon + 0.00012},
 		{Name: "south", Latitude: lat - 0.0005, Longitude: lon},
@@ -162,7 +164,7 @@ func TestGeoObjectStore_Nearest(t *testing.T) {
 
 // checkNearbyGeoObject checks that result i is on street and that its
 // distance is measured from the geo object to lat and lon.
-func checkNearbyGeoObject(t *testing.T, i int, n NearbyGeoObject, street Street, lat, lon float64) {
+func checkNearbyGeoObject(t *testing.T, i int, n domain.NearbyGeoObject, street domain.Street, lat, lon float64) {
 	t.Helper()
 
 	if n.Street.ID != street.ID || n.Street.Name != street.Name {

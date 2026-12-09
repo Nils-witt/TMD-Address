@@ -6,18 +6,13 @@ import (
 	"slices"
 	"strings"
 
+	"nilswitt.dev/tmd-address/internal/domain"
+
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"nilswitt.dev/tmd-address/internal/collector/contract"
+	"nilswitt.dev/tmd-address/internal/domain/contract"
 )
-
-// SyncOptions tunes a sync.
-type SyncOptions struct {
-	// GeoMaxDistanceMeters bounds the fallback that attaches a geo object
-	// without a usable address to the nearest house number. 0 disables it.
-	GeoMaxDistanceMeters float64
-}
 
 // Sync makes the rows the collector owns match its output, in one
 // transaction: rows in the output are created or updated, owned rows missing
@@ -26,11 +21,11 @@ type SyncOptions struct {
 // are reported as issues rather than errors; an error means nothing was
 // applied.
 func (cs *CollectorStore) Sync(
-	ctx context.Context, collectorID string, out contract.Output, opts SyncOptions,
-) (SyncStats, []SyncIssue, error) {
+	ctx context.Context, collectorID string, out contract.Output, opts domain.SyncOptions,
+) (domain.SyncStats, []domain.SyncIssue, error) {
 	var (
-		stats  SyncStats
-		issues []SyncIssue
+		stats  domain.SyncStats
+		issues []domain.SyncIssue
 	)
 
 	err := pgx.BeginFunc(ctx, cs.db, func(tx pgx.Tx) error {
@@ -41,7 +36,7 @@ func (cs *CollectorStore) Sync(
 		return err
 	})
 	if err != nil {
-		return SyncStats{}, nil, err
+		return domain.SyncStats{}, nil, err
 	}
 
 	return stats, issues, nil
@@ -49,11 +44,11 @@ func (cs *CollectorStore) Sync(
 
 // syncTx runs a sync inside tx.
 func syncTx(
-	ctx context.Context, tx pgx.Tx, collectorID string, out contract.Output, opts SyncOptions,
-) (SyncStats, []SyncIssue, error) {
+	ctx context.Context, tx pgx.Tx, collectorID string, out contract.Output, opts domain.SyncOptions,
+) (domain.SyncStats, []domain.SyncIssue, error) {
 	// Serializes syncs of one collector, should two instances ever run it.
 	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtext($1))", "collector:"+collectorID); err != nil {
-		return SyncStats{}, nil, fmt.Errorf("lock collector: %w", err)
+		return domain.SyncStats{}, nil, fmt.Errorf("lock collector: %w", err)
 	}
 
 	s := &syncer{ctx: ctx, tx: tx, collectorID: collectorID, opts: opts, issues: newIssueLog()}
@@ -72,7 +67,7 @@ func syncTx(
 
 	for _, step := range steps {
 		if err := step.run(); err != nil {
-			return SyncStats{}, nil, fmt.Errorf("sync %s: %w", step.name, err)
+			return domain.SyncStats{}, nil, fmt.Errorf("sync %s: %w", step.name, err)
 		}
 	}
 
@@ -86,8 +81,8 @@ type syncer struct {
 	ctx         context.Context //nolint:containedctx // see above
 	tx          pgx.Tx
 	collectorID string
-	opts        SyncOptions
-	stats       SyncStats
+	opts        domain.SyncOptions
+	stats       domain.SyncStats
 	issues      *issueLog
 
 	// ownedStreets holds the collector's streets, including those created
@@ -103,15 +98,15 @@ type syncer struct {
 
 // issueLog collects issues, keeping at most MaxRunIssues of each kind.
 type issueLog struct {
-	counts map[IssueKind]int
-	list   []SyncIssue
+	counts map[domain.IssueKind]int
+	list   []domain.SyncIssue
 }
 
 func newIssueLog() *issueLog {
-	return &issueLog{counts: map[IssueKind]int{}}
+	return &issueLog{counts: map[domain.IssueKind]int{}}
 }
 
-func (l *issueLog) add(issue SyncIssue) {
+func (l *issueLog) add(issue domain.SyncIssue) {
 	if l.counts[issue.Kind] < MaxRunIssues {
 		l.list = append(l.list, issue)
 	}
@@ -227,7 +222,7 @@ func ownerName(collectorID *string) string {
 
 // nearestHouseNumber returns the house number closest to lat and lon if it
 // lies within maxMeters.
-func nearestHouseNumber(ctx context.Context, tx pgx.Tx, lat, lon, maxMeters float64) (*HouseNumber, error) {
+func nearestHouseNumber(ctx context.Context, tx pgx.Tx, lat, lon, maxMeters float64) (*domain.HouseNumber, error) {
 	rows, err := queryAll[struct {
 		ID       uuid.UUID
 		StreetID uuid.UUID
@@ -241,5 +236,5 @@ func nearestHouseNumber(ctx context.Context, tx pgx.Tx, lat, lon, maxMeters floa
 		return nil, err
 	}
 
-	return &HouseNumber{ID: rows[0].ID, StreetID: rows[0].StreetID}, nil
+	return &domain.HouseNumber{ID: rows[0].ID, StreetID: rows[0].StreetID}, nil
 }

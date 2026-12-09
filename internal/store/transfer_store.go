@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 
+	"nilswitt.dev/tmd-address/internal/domain"
+
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -29,38 +31,38 @@ func NewTransferStore(db *pgxpool.Pool) *TransferStore {
 //
 // It reads in one REPEATABLE READ transaction, so a collector run applying
 // meanwhile can't leave a geo object pointing at a street the export lacks.
-func (ts *TransferStore) Export(ctx context.Context, filter SourceFilter) (Export, error) {
+func (ts *TransferStore) Export(ctx context.Context, filter domain.SourceFilter) (domain.Export, error) {
 	var (
-		streets      []Street
-		houseNumbers []HouseNumber
-		geoObjects   []GeoObject
+		streets      []domain.Street
+		houseNumbers []domain.HouseNumber
+		geoObjects   []domain.GeoObject
 	)
 
-	q := filter.queries()
+	q := sourceQueries(filter)
 	opts := pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}
 
 	err := pgx.BeginTxFunc(ctx, ts.db, opts, func(tx pgx.Tx) error {
 		var err error
 
-		streets, err = queryAll[Street](ctx, tx, "SELECT "+streetColumns+" FROM streets"+q.where(q.streetsCond())+
+		streets, err = queryAll[domain.Street](ctx, tx, "SELECT "+streetColumns+" FROM streets"+q.where(q.streetsCond())+
 			" ORDER BY country, city, district, name", q.args)
 		if err != nil {
 			return err
 		}
 
-		houseNumbers, err = queryAll[HouseNumber](ctx, tx, "SELECT "+houseNumberColumns+" FROM house_numbers"+
+		houseNumbers, err = queryAll[domain.HouseNumber](ctx, tx, "SELECT "+houseNumberColumns+" FROM house_numbers"+
 			q.where(q.houseNumberCond())+" ORDER BY number, coalesce(number_addition, '')", q.args)
 		if err != nil {
 			return err
 		}
 
-		geoObjects, err = queryAll[GeoObject](ctx, tx, "SELECT "+geoObjectColumns+" FROM geo_objects"+
+		geoObjects, err = queryAll[domain.GeoObject](ctx, tx, "SELECT "+geoObjectColumns+" FROM geo_objects"+
 			q.where(q.cond)+" ORDER BY group_name, name", q.args)
 
 		return err
 	})
 	if err != nil {
-		return Export{}, fmt.Errorf("read rows: %w", err)
+		return domain.Export{}, fmt.Errorf("read rows: %w", err)
 	}
 
 	return buildExport(streets, houseNumbers, geoObjects).Filter(filter), nil
@@ -76,7 +78,7 @@ type exportQueries struct {
 	args pgx.NamedArgs
 }
 
-func (f SourceFilter) queries() exportQueries {
+func sourceQueries(f domain.SourceFilter) exportQueries {
 	var (
 		conds []string
 		q     = exportQueries{args: pgx.NamedArgs{}}
@@ -123,26 +125,26 @@ func (q exportQueries) streetsCond() string {
 
 // buildExport nests houseNumbers and geoObjects under their streets, keeping
 // their order.
-func buildExport(streets []Street, houseNumbers []HouseNumber, geoObjects []GeoObject) Export {
-	out := Export{FormatVersion: ExportFormatVersion, ExportedAt: time.Now().UTC(), Streets: make([]ExportStreet, len(streets))}
-	byID := make(map[uuid.UUID]*ExportStreet, len(streets))
+func buildExport(streets []domain.Street, houseNumbers []domain.HouseNumber, geoObjects []domain.GeoObject) domain.Export {
+	out := domain.Export{FormatVersion: domain.ExportFormatVersion, ExportedAt: time.Now().UTC(), Streets: make([]domain.ExportStreet, len(streets))}
+	byID := make(map[uuid.UUID]*domain.ExportStreet, len(streets))
 
 	for i, s := range streets {
-		out.Streets[i] = ExportStreet{
+		out.Streets[i] = domain.ExportStreet{
 			Name: s.Name, District: s.District, City: s.City, Country: s.Country,
 			Latitude: s.Latitude, Longitude: s.Longitude, CollectorID: s.CollectorID,
-			HouseNumbers: []ExportHouseNumber{}, GeoObjects: []ExportGeoObject{},
+			HouseNumbers: []domain.ExportHouseNumber{}, GeoObjects: []domain.ExportGeoObject{},
 		}
 		byID[s.ID] = &out.Streets[i]
 	}
 
-	refs := make(map[uuid.UUID]ExportHouseNumberRef, len(houseNumbers))
+	refs := make(map[uuid.UUID]domain.ExportHouseNumberRef, len(houseNumbers))
 
 	for _, h := range houseNumbers {
-		refs[h.ID] = ExportHouseNumberRef{Number: h.Number, NumberAddition: h.NumberAddition}
+		refs[h.ID] = domain.ExportHouseNumberRef{Number: h.Number, NumberAddition: h.NumberAddition}
 
 		if s := byID[h.StreetID]; s != nil {
-			s.HouseNumbers = append(s.HouseNumbers, ExportHouseNumber{
+			s.HouseNumbers = append(s.HouseNumbers, domain.ExportHouseNumber{
 				Number: h.Number, NumberAddition: h.NumberAddition, Postcode: h.Postcode,
 				Latitude: h.Latitude, Longitude: h.Longitude, CollectorID: h.CollectorID,
 			})
@@ -155,7 +157,7 @@ func buildExport(streets []Street, houseNumbers []HouseNumber, geoObjects []GeoO
 			continue
 		}
 
-		e := ExportGeoObject{
+		e := domain.ExportGeoObject{
 			Name: g.Name, Group: g.Group, Latitude: g.Latitude, Longitude: g.Longitude,
 			ExternalID: g.ExternalID, CollectorID: g.CollectorID,
 		}
@@ -172,48 +174,6 @@ func buildExport(streets []Street, houseNumbers []HouseNumber, geoObjects []GeoO
 	return out
 }
 
-// ImportMode says what Import does with a row whose key is already stored.
-type ImportMode string
-
-// The import modes.
-const (
-	// ImportSkip leaves stored rows as they are.
-	ImportSkip ImportMode = "skip"
-	// ImportUpdate overwrites stored manual rows with the imported values.
-	// Rows a collector owns are left as they are either way.
-	ImportUpdate ImportMode = "update"
-)
-
-// ImportOptions control Import.
-type ImportOptions struct {
-	// Filter selects the rows of the document to import, as Export.Filter
-	// does.
-	Filter SourceFilter
-	// Mode is ImportSkip if empty.
-	Mode ImportMode
-	// DryRun computes the result without keeping any change.
-	DryRun bool
-}
-
-// ImportEntityStats counts what an import did to one kind of row.
-type ImportEntityStats struct {
-	Created   int `json:"created"`
-	Updated   int `json:"updated"`
-	Unchanged int `json:"unchanged"`
-	// Skipped counts rows that were already stored with other values and
-	// were left as they are: in ImportSkip mode, or because a collector owns
-	// them.
-	Skipped int `json:"skipped"`
-}
-
-// ImportResult is what Import did.
-type ImportResult struct {
-	DryRun       bool              `json:"dryRun"`
-	Streets      ImportEntityStats `json:"streets"`
-	HouseNumbers ImportEntityStats `json:"houseNumbers"`
-	GeoObjects   ImportEntityStats `json:"geoObjects"`
-}
-
 // errDryRun rolls back the transaction of a dry run.
 var errDryRun = errors.New("dry run")
 
@@ -226,14 +186,14 @@ var errDryRun = errors.New("dry run")
 // doc must be valid (see Export.Validate). Import returns ErrNameTaken or
 // ErrExternalIDTaken if an imported geo object collides with a stored one it
 // wasn't matched to.
-func (ts *TransferStore) Import(ctx context.Context, doc Export, opts ImportOptions) (ImportResult, error) {
+func (ts *TransferStore) Import(ctx context.Context, doc domain.Export, opts domain.ImportOptions) (domain.ImportResult, error) {
 	if opts.Mode == "" {
-		opts.Mode = ImportSkip
+		opts.Mode = domain.ImportSkip
 	}
 
 	doc = doc.Filter(opts.Filter)
 
-	var result ImportResult
+	var result domain.ImportResult
 
 	err := pgx.BeginFunc(ctx, ts.db, func(tx pgx.Tx) error {
 		imp := &importer{ctx: ctx, tx: tx, mode: opts.Mode}
@@ -254,7 +214,7 @@ func (ts *TransferStore) Import(ctx context.Context, doc Export, opts ImportOpti
 	}
 
 	if err != nil {
-		return ImportResult{}, err
+		return domain.ImportResult{}, err
 	}
 
 	result.DryRun = opts.DryRun

@@ -3,9 +3,11 @@ package store
 import (
 	"fmt"
 
+	"nilswitt.dev/tmd-address/internal/domain"
+
 	"github.com/google/uuid"
 
-	"nilswitt.dev/tmd-address/internal/collector/contract"
+	"nilswitt.dev/tmd-address/internal/domain/contract"
 )
 
 // geoLink is where a geo object is attached.
@@ -18,23 +20,23 @@ type geoLink struct {
 type geoObjectSync struct {
 	*syncer
 
-	ownedByExt     map[string]*GeoObject
-	ownedByName    map[groupName]*GeoObject
-	foreignByExt   map[string]*GeoObject
-	foreignByName  map[groupName]*GeoObject
-	owned          []*GeoObject
+	ownedByExt     map[string]*domain.GeoObject
+	ownedByName    map[groupName]*domain.GeoObject
+	foreignByExt   map[string]*domain.GeoObject
+	foreignByName  map[groupName]*domain.GeoObject
+	owned          []*domain.GeoObject
 	claimed        map[uuid.UUID]bool
-	streetsByExt   map[string]*Street
-	streetsByKey   map[contract.StreetKey]*Street
-	numbersByExt   map[string]*HouseNumber
-	numbersByKey   map[hnKey]*HouseNumber
+	streetsByExt   map[string]*domain.Street
+	streetsByKey   map[contract.StreetKey]*domain.Street
+	numbersByExt   map[string]*domain.HouseNumber
+	numbersByKey   map[hnKey]*domain.HouseNumber
 	maxDistanceMsg string
 }
 
 type geoObjectOp struct {
 	planned plannedGeoObject
 	link    geoLink
-	target  *GeoObject
+	target  *domain.GeoObject
 }
 
 // syncGeoObjects places each geo object of the output, then matches it to a
@@ -104,7 +106,7 @@ func (s *syncer) syncGeoObjects(planned []plannedGeoObject) error {
 }
 
 func (s *syncer) loadGeoObjects(planned []plannedGeoObject) (*geoObjectSync, error) {
-	rows, err := queryAll[GeoObject](s.ctx, s.tx, "SELECT "+geoObjectColumns+" FROM geo_objects WHERE collector_id = $1",
+	rows, err := queryAll[domain.GeoObject](s.ctx, s.tx, "SELECT "+geoObjectColumns+" FROM geo_objects WHERE collector_id = $1",
 		s.collectorID)
 	if err != nil {
 		return nil, err
@@ -112,10 +114,10 @@ func (s *syncer) loadGeoObjects(planned []plannedGeoObject) (*geoObjectSync, err
 
 	gs := &geoObjectSync{
 		syncer:        s,
-		ownedByExt:    map[string]*GeoObject{},
-		ownedByName:   make(map[groupName]*GeoObject, len(rows)),
-		foreignByExt:  map[string]*GeoObject{},
-		foreignByName: map[groupName]*GeoObject{},
+		ownedByExt:    map[string]*domain.GeoObject{},
+		ownedByName:   make(map[groupName]*domain.GeoObject, len(rows)),
+		foreignByExt:  map[string]*domain.GeoObject{},
+		foreignByName: map[groupName]*domain.GeoObject{},
 		claimed:       map[uuid.UUID]bool{},
 		maxDistanceMsg: fmt.Sprintf("no usable address, and no house number within %g m",
 			s.opts.GeoMaxDistanceMeters),
@@ -141,7 +143,7 @@ func (s *syncer) loadGeoObjects(planned []plannedGeoObject) (*geoObjectSync, err
 		}
 	}
 
-	var foreignRows []GeoObject
+	var foreignRows []domain.GeoObject
 	if err := findIn(s.ctx, s.tx, &foreignRows, "SELECT "+geoObjectColumns+" FROM geo_objects", "(group_name, name)", names, foreign, s.collectorID); err != nil {
 		return nil, err
 	}
@@ -182,7 +184,7 @@ func (gs *geoObjectSync) loadReferences(planned []plannedGeoObject) error {
 		}
 	}
 
-	var streets []Street
+	var streets []domain.Street
 	if err := findIn(gs.ctx, gs.tx, &streets, "SELECT "+streetColumns+" FROM streets", "(name, district, city, country)", streetKeys, ""); err != nil {
 		return err
 	}
@@ -210,7 +212,7 @@ func (gs *geoObjectSync) loadReferencedNumbers(planned []plannedGeoObject, numbe
 		}
 	}
 
-	var numbers []HouseNumber
+	var numbers []domain.HouseNumber
 	if err := findIn(gs.ctx, gs.tx, &numbers, "SELECT "+houseNumberColumns+" FROM house_numbers", "(street_id, number, coalesce(number_addition, ''))", numberKeys, ""); err != nil {
 		return err
 	}
@@ -219,8 +221,8 @@ func (gs *geoObjectSync) loadReferencedNumbers(planned []plannedGeoObject, numbe
 		return err
 	}
 
-	gs.numbersByExt = map[string]*HouseNumber{}
-	gs.numbersByKey = make(map[hnKey]*HouseNumber, len(numbers))
+	gs.numbersByExt = map[string]*domain.HouseNumber{}
+	gs.numbersByKey = make(map[hnKey]*domain.HouseNumber, len(numbers))
 
 	for i := range numbers {
 		h := &numbers[i]
@@ -234,7 +236,7 @@ func (gs *geoObjectSync) loadReferencedNumbers(planned []plannedGeoObject, numbe
 	return nil
 }
 
-func (gs *geoObjectSync) referencedStreet(r *contract.AddressRef) *Street {
+func (gs *geoObjectSync) referencedStreet(r *contract.AddressRef) *domain.Street {
 	if r.StreetExternalID != nil {
 		if st := gs.streetsByExt[*r.StreetExternalID]; st != nil {
 			return st
@@ -273,7 +275,7 @@ func (gs *geoObjectSync) resolveAddress(r *contract.AddressRef) (geoLink, bool) 
 		return geoLink{}, false
 	}
 
-	var h *HouseNumber
+	var h *domain.HouseNumber
 
 	switch {
 	case r.HouseNumberExternalID != nil:
@@ -294,7 +296,7 @@ func (gs *geoObjectSync) resolveAddress(r *contract.AddressRef) (geoLink, bool) 
 // match finds the collector's stored geo object for p, by external ID and
 // then by group and name. It returns a reason and the conflicting row when p
 // can't be synced.
-func (gs *geoObjectSync) match(p plannedGeoObject, link geoLink) (op geoObjectOp, conflict *GeoObject, reason string) {
+func (gs *geoObjectSync) match(p plannedGeoObject, link geoLink) (op geoObjectOp, conflict *domain.GeoObject, reason string) {
 	op = geoObjectOp{planned: p, link: link}
 	g, gn := p.geo, groupName{p.geo.Group, p.geo.Name}
 
@@ -325,10 +327,10 @@ func (gs *geoObjectSync) match(p plannedGeoObject, link geoLink) (op geoObjectOp
 	return op, nil, ""
 }
 
-func (gs *geoObjectSync) conflict(p plannedGeoObject, row *GeoObject, reason string) {
+func (gs *geoObjectSync) conflict(p plannedGeoObject, row *domain.GeoObject, reason string) {
 	gs.stats.GeoObjects.Conflicts++
 
-	issue := SyncIssue{Kind: IssueConflict, Entity: EntityGeoObject, Index: &p.index, Key: describeGeoObject(p.geo), Reason: reason}
+	issue := domain.SyncIssue{Kind: domain.IssueConflict, Entity: domain.EntityGeoObject, Index: &p.index, Key: describeGeoObject(p.geo), Reason: reason}
 	if row != nil {
 		issue.RowID = &row.ID
 	}
@@ -412,11 +414,11 @@ func (gs *geoObjectSync) insert(ops []geoObjectOp) error {
 		return nil
 	}
 
-	rows := make([]GeoObject, len(ops))
+	rows := make([]domain.GeoObject, len(ops))
 
 	for i, op := range ops {
 		g := op.planned.geo
-		rows[i] = GeoObject{
+		rows[i] = domain.GeoObject{
 			Name: g.Name, Group: g.Group, StreetID: op.link.streetID, HouseNumberID: op.link.houseNumberID,
 			Latitude: *g.Latitude, Longitude: *g.Longitude, ExternalID: g.ExternalID, CollectorID: &gs.collectorID,
 		}

@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"nilswitt.dev/tmd-address/internal/domain"
+
 	"nilswitt.dev/tmd-address/internal/store"
 	"nilswitt.dev/tmd-address/internal/store/storetest"
 )
@@ -51,11 +53,11 @@ func newRunnerFixture(t *testing.T, collectBody string, timeout time.Duration) r
 		t.Fatal(err)
 	}
 
-	if len(collectors) != 2 || collectors[1].ID != "test" || collectors[1].Status != store.CollectorOK {
+	if len(collectors) != 2 || collectors[1].ID != "test" || collectors[1].Status != domain.CollectorOK {
 		t.Fatalf("Reload = %+v", collectors)
 	}
 
-	if _, err := cs.UpdateSettings(t.Context(), "test", store.SettingsInput{"street": json.RawMessage(`"Main"`)}); err != nil {
+	if _, err := cs.UpdateSettings(t.Context(), "test", domain.SettingsInput{"street": json.RawMessage(`"Main"`)}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -63,7 +65,7 @@ func newRunnerFixture(t *testing.T, collectBody string, timeout time.Duration) r
 }
 
 // run starts the test collector, waits for it, and returns the finished run.
-func (f runnerFixture) run(t *testing.T) store.CollectorRun {
+func (f runnerFixture) run(t *testing.T) domain.CollectorRun {
 	t.Helper()
 
 	run, err := f.runner.Start(t.Context(), "test", "tester")
@@ -87,7 +89,7 @@ func TestRunner_Succeeds(t *testing.T) {
 	f := newRunnerFixture(t, "", time.Minute)
 	run := f.run(t)
 
-	if run.Status != store.RunSucceeded || run.Error != nil || run.ExitCode == nil || *run.ExitCode != 0 {
+	if run.Status != domain.RunSucceeded || run.Error != nil || run.ExitCode == nil || *run.ExitCode != 0 {
 		t.Fatalf("run = %+v, want succeeded", run)
 	}
 
@@ -121,7 +123,7 @@ func TestRunner_LogWhileRunning(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		if got.Status != store.RunRunning {
+		if got.Status != domain.RunRunning {
 			t.Fatalf("run = %+v, want it still running", got)
 		}
 
@@ -142,7 +144,7 @@ func TestRunner_LogWhileRunning(t *testing.T) {
 
 	f.runner.Wait()
 
-	if run, _ = f.cs.GetRun(ctx, run.ID); run.Status != store.RunCancelled || run.Log != "step 1\n" {
+	if run, _ = f.cs.GetRun(ctx, run.ID); run.Status != domain.RunCancelled || run.Log != "step 1\n" {
 		t.Errorf("cancelled run = %+v, want its log kept", run)
 	}
 }
@@ -157,11 +159,11 @@ func TestRunner_StartRefusals(t *testing.T) {
 		t.Errorf("invalid collector: err = %v, want ErrUnavailable", err)
 	}
 
-	if _, err := f.runner.Start(ctx, "absent", "tester"); !errors.Is(err, store.ErrNotFound) {
+	if _, err := f.runner.Start(ctx, "absent", "tester"); !errors.Is(err, domain.ErrNotFound) {
 		t.Errorf("unknown collector: err = %v, want ErrNotFound", err)
 	}
 
-	if _, err := f.cs.UpdateSettings(ctx, "test", store.SettingsInput{}); err != nil {
+	if _, err := f.cs.UpdateSettings(ctx, "test", domain.SettingsInput{}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -170,7 +172,7 @@ func TestRunner_StartRefusals(t *testing.T) {
 		t.Errorf("missing setting: err = %v, want a MissingSettingsError for street", err)
 	}
 
-	if _, err := f.cs.UpdateSettings(ctx, "test", store.SettingsInput{"street": json.RawMessage(`"Main"`)}); err != nil {
+	if _, err := f.cs.UpdateSettings(ctx, "test", domain.SettingsInput{"street": json.RawMessage(`"Main"`)}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -179,7 +181,7 @@ func TestRunner_StartRefusals(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := f.runner.Start(ctx, "test", "tester"); !errors.Is(err, store.ErrRunActive) {
+	if _, err := f.runner.Start(ctx, "test", "tester"); !errors.Is(err, domain.ErrRunActive) {
 		t.Errorf("second start: err = %v, want ErrRunActive", err)
 	}
 
@@ -193,7 +195,7 @@ func TestRunner_StartRefusals(t *testing.T) {
 		t.Errorf("cancelling a finished run: err = %v, want ErrRunNotActive", err)
 	}
 
-	if run, _ = f.cs.GetRun(ctx, run.ID); run.Status != store.RunCancelled || run.Stats != nil {
+	if run, _ = f.cs.GetRun(ctx, run.ID); run.Status != domain.RunCancelled || run.Stats != nil {
 		t.Errorf("cancelled run = %+v", run)
 	}
 }
@@ -225,7 +227,7 @@ func TestRunner_Failures(t *testing.T) {
 
 			run := newRunnerFixture(t, tt.collect, timeout).run(t)
 
-			if run.Status != store.RunFailed || run.Error == nil || !strings.Contains(*run.Error, tt.wantError) {
+			if run.Status != domain.RunFailed || run.Error == nil || !strings.Contains(*run.Error, tt.wantError) {
 				t.Errorf("run = %+v, want failed with %q", run, tt.wantError)
 			}
 

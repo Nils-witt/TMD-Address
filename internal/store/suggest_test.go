@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"nilswitt.dev/tmd-address/internal/domain"
+
 	"github.com/google/uuid"
 )
 
@@ -48,7 +50,7 @@ type suggestFixture struct {
 	cityA   string
 	cityB   string
 	suggest *SuggestStore
-	streets []BulkResult
+	streets []domain.BulkResult
 }
 
 func newSuggestFixture(t *testing.T) suggestFixture {
@@ -58,14 +60,14 @@ func newSuggestFixture(t *testing.T) suggestFixture {
 	tag := uuid.NewString()[:8]
 	cityA, cityB := "Sugcity "+tag, "Othercity "+tag
 
-	street := func(city, district, name string, numbers ...BulkHouseNumberInput) BulkStreetInput {
-		return BulkStreetInput{
+	street := func(city, district, name string, numbers ...domain.BulkHouseNumberInput) domain.BulkStreetInput {
+		return domain.BulkStreetInput{
 			City: city, District: district, Name: name, Country: testCountry,
 			Latitude: 50, Longitude: 7, HouseNumbers: numbers,
 		}
 	}
-	num := func(n int, addition string) BulkHouseNumberInput {
-		h := BulkHouseNumberInput{Number: n, Postcode: "53111", Latitude: 50, Longitude: 7}
+	num := func(n int, addition string) domain.BulkHouseNumberInput {
+		h := domain.BulkHouseNumberInput{Number: n, Postcode: "53111", Latitude: 50, Longitude: 7}
 		if addition != "" {
 			h.NumberAddition = &addition
 		}
@@ -73,7 +75,7 @@ func newSuggestFixture(t *testing.T) suggestFixture {
 		return h
 	}
 
-	streets := createBulk(t, db, []BulkStreetInput{
+	streets := createBulk(t, db, []domain.BulkStreetInput{
 		// "Alte Hauptstraße" contains the name but does not start with it.
 		street(cityA, districtMitte, "Alte Hauptstraße "+tag, num(1, "")),
 		street(cityA, districtMitte, "Hauptstraße "+tag, num(10, ""), num(2, "b"), num(2, "a"), num(2, "")),
@@ -95,22 +97,22 @@ func TestSuggestStore_Streets(t *testing.T) {
 
 	tests := []struct {
 		name string
-		q    SuggestQuery
+		q    domain.SuggestQuery
 		want []row
 	}{
-		{"too short", SuggestQuery{Name: "H", City: f.cityA}, nil},
+		{"too short", domain.SuggestQuery{Name: "H", City: f.cityA}, nil},
 		{
 			"prefix first, then by name, city and district",
-			SuggestQuery{Name: " haupt ", City: f.cityA},
+			domain.SuggestQuery{Name: " haupt ", City: f.cityA},
 			[]row{
 				{"Hauptstraße " + f.tag, districtMitte, f.cityA},
 				{"Hauptstraße " + f.tag, districtNord, f.cityA},
 				{"Alte Hauptstraße " + f.tag, districtMitte, f.cityA},
 			},
 		},
-		{"district filter", SuggestQuery{Name: "Haupt", City: f.cityA, District: "nord"}, []row{{"Hauptstraße " + f.tag, districtNord, f.cityA}}},
-		{"wildcards are literal", SuggestQuery{Name: "s_w", City: f.cityA}, []row{{"Haus_weg " + f.tag, districtMitte, f.cityA}}},
-		{"percent matches nothing", SuggestQuery{Name: "%%", City: f.cityA}, nil},
+		{"district filter", domain.SuggestQuery{Name: "Haupt", City: f.cityA, District: "nord"}, []row{{"Hauptstraße " + f.tag, districtNord, f.cityA}}},
+		{"wildcards are literal", domain.SuggestQuery{Name: "s_w", City: f.cityA}, []row{{"Haus_weg " + f.tag, districtMitte, f.cityA}}},
+		{"percent matches nothing", domain.SuggestQuery{Name: "%%", City: f.cityA}, nil},
 	}
 
 	for _, tt := range tests {
@@ -141,19 +143,19 @@ func TestSuggestStore_HouseNumbers(t *testing.T) {
 
 	tests := []struct {
 		name string
-		q    SuggestQuery
+		q    domain.SuggestQuery
 		want []string
 	}{
-		{"no street", SuggestQuery{City: f.cityA}, nil},
+		{"no street", domain.SuggestQuery{City: f.cityA}, nil},
 		{
 			// 2A of Nord and 2a of Mitte are the same number.
 			"exact name, merged across districts, numeric order, each once",
-			SuggestQuery{Street: "hauptstraße " + f.tag, City: f.cityA},
+			domain.SuggestQuery{Street: "hauptstraße " + f.tag, City: f.cityA},
 			[]string{"2", "2a", "2b", "5", "10"},
 		},
-		{"district filter", SuggestQuery{Street: "Hauptstraße " + f.tag, City: f.cityA, District: districtNord}, []string{"2A", "5"}},
-		{"other city", SuggestQuery{Street: "Hauptstraße " + f.tag, City: f.cityB}, []string{"7"}},
-		{"substring is not the street", SuggestQuery{Street: "straße " + f.tag, City: f.cityA}, nil},
+		{"district filter", domain.SuggestQuery{Street: "Hauptstraße " + f.tag, City: f.cityA, District: districtNord}, []string{"2A", "5"}},
+		{"other city", domain.SuggestQuery{Street: "Hauptstraße " + f.tag, City: f.cityB}, []string{"7"}},
+		{"substring is not the street", domain.SuggestQuery{Street: "straße " + f.tag, City: f.cityA}, nil},
 	}
 
 	for _, tt := range tests {
@@ -183,7 +185,7 @@ func TestSuggestStore_CitiesAndDistricts(t *testing.T) {
 
 	f := newSuggestFixture(t)
 
-	cities, err := f.suggest.Cities(t.Context(), SuggestQuery{Name: f.tag})
+	cities, err := f.suggest.Cities(t.Context(), domain.SuggestQuery{Name: f.tag})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,7 +195,7 @@ func TestSuggestStore_CitiesAndDistricts(t *testing.T) {
 		t.Errorf("Cities = %v, want %v", cities, want)
 	}
 
-	cities, err = f.suggest.Cities(t.Context(), SuggestQuery{Name: "sugcity " + f.tag})
+	cities, err = f.suggest.Cities(t.Context(), domain.SuggestQuery{Name: "sugcity " + f.tag})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,21 +204,21 @@ func TestSuggestStore_CitiesAndDistricts(t *testing.T) {
 		t.Errorf("Cities(prefix) = %v, want %v", cities, want)
 	}
 
-	districts, err := f.suggest.Districts(t.Context(), SuggestQuery{City: f.cityA})
+	districts, err := f.suggest.Districts(t.Context(), domain.SuggestQuery{City: f.cityA})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if want := []District{{districtMitte, f.cityA}, {districtNord, f.cityA}}; !slices.Equal(districts, want) {
+	if want := []domain.District{{Name: districtMitte, City: f.cityA}, {Name: districtNord, City: f.cityA}}; !slices.Equal(districts, want) {
 		t.Errorf("Districts = %v, want %v", districts, want)
 	}
 
-	districts, err = f.suggest.Districts(t.Context(), SuggestQuery{Name: "it", City: f.cityA})
+	districts, err = f.suggest.Districts(t.Context(), domain.SuggestQuery{Name: "it", City: f.cityA})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if want := []District{{districtMitte, f.cityA}}; !slices.Equal(districts, want) {
+	if want := []domain.District{{Name: districtMitte, City: f.cityA}}; !slices.Equal(districts, want) {
 		t.Errorf("Districts(name) = %v, want %v", districts, want)
 	}
 }
@@ -228,8 +230,8 @@ func TestSuggestStore_GeoObjects(t *testing.T) {
 	geo := NewGeoObjectStore(f.suggest.db)
 	mitte := f.streets[1]
 
-	create := func(name string, street BulkResult, houseNumber int) {
-		g := GeoObject{Name: name, Group: "Hydrants " + f.tag, StreetID: street.Street.ID, Latitude: 50.1, Longitude: 7.1}
+	create := func(name string, street domain.BulkResult, houseNumber int) {
+		g := domain.GeoObject{Name: name, Group: "Hydrants " + f.tag, StreetID: street.Street.ID, Latitude: 50.1, Longitude: 7.1}
 		if houseNumber >= 0 {
 			g.HouseNumberID = &street.HouseNumbers[houseNumber].ID
 		}
@@ -248,22 +250,22 @@ func TestSuggestStore_GeoObjects(t *testing.T) {
 
 	tests := []struct {
 		name string
-		q    SuggestQuery
+		q    domain.SuggestQuery
 		want []string
 	}{
-		{"too short", SuggestQuery{Name: "H"}, nil},
+		{"too short", domain.SuggestQuery{Name: "H"}, nil},
 		{
 			"prefix first, address joined",
-			SuggestQuery{Name: "hydrant", City: f.cityA},
+			domain.SuggestQuery{Name: "hydrant", City: f.cityA},
 			[]string{
 				fmt.Sprintf("Hydrant 2 %s|Hauptstraße %s|2a|53111|Mitte", f.tag, f.tag),
 				fmt.Sprintf("Alter Hydrant %s|Hauptstraße %s|||Mitte", f.tag, f.tag),
 			},
 		},
-		{"city filter", SuggestQuery{Name: "Hydrant 9 " + f.tag, City: f.cityB}, []string{
+		{"city filter", domain.SuggestQuery{Name: "Hydrant 9 " + f.tag, City: f.cityB}, []string{
 			fmt.Sprintf("Hydrant 9 %s|Hauptstraße %s|||Süd", f.tag, f.tag),
 		}},
-		{"other city filtered out", SuggestQuery{Name: "Hydrant 9 " + f.tag, City: f.cityA}, nil},
+		{"other city filtered out", domain.SuggestQuery{Name: "Hydrant 9 " + f.tag, City: f.cityA}, nil},
 	}
 
 	for _, tt := range tests {

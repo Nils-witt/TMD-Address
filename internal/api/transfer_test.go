@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"nilswitt.dev/tmd-address/internal/domain"
+
 	"github.com/gin-gonic/gin"
 
 	"nilswitt.dev/tmd-address/internal/store"
@@ -61,17 +63,17 @@ func TestTransfer_ExportImportsIntoAnotherDatabase(t *testing.T) {
 	from, to := storetest.OpenIsolated(t), storetest.OpenIsolated(t)
 	ctx := t.Context()
 
-	s, err := store.NewStreetStore(from).Create(ctx, store.Street{Name: "A", District: "D", City: "C", Country: "XX", Latitude: 50, Longitude: 7})
+	s, err := store.NewStreetStore(from).Create(ctx, domain.Street{Name: "A", District: "D", City: "C", Country: "XX", Latitude: 50, Longitude: 7})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	h, err := store.NewHouseNumberStore(from).Create(ctx, store.HouseNumber{StreetID: s.ID, Number: 1, Postcode: "11111", Latitude: 50, Longitude: 7})
+	h, err := store.NewHouseNumberStore(from).Create(ctx, domain.HouseNumber{StreetID: s.ID, Number: 1, Postcode: "11111", Latitude: 50, Longitude: 7})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	_, err = store.NewGeoObjectStore(from).Create(ctx, store.GeoObject{
+	_, err = store.NewGeoObjectStore(from).Create(ctx, domain.GeoObject{
 		Name: "h1", Group: "hydrant", StreetID: s.ID, HouseNumberID: &h.ID, Latitude: 50, Longitude: 7, ExternalID: new("ext-1"),
 	})
 	if err != nil {
@@ -98,12 +100,12 @@ func TestTransfer_ExportImportsIntoAnotherDatabase(t *testing.T) {
 		t.Fatalf("import status = %d (body %q)", rec.Code, rec.Body.String())
 	}
 
-	var result store.ImportResult
+	var result domain.ImportResult
 	if err := json.NewDecoder(rec.Body).Decode(&result); err != nil {
 		t.Fatal(err)
 	}
 
-	want := store.ImportEntityStats{Created: 1}
+	want := domain.ImportEntityStats{Created: 1}
 	if result.Streets != want || result.HouseNumbers != want || result.GeoObjects != want {
 		t.Errorf("import = %+v, want one of each created", result)
 	}

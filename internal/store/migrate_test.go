@@ -11,6 +11,8 @@ import (
 	"sync"
 	"testing"
 
+	"nilswitt.dev/tmd-address/internal/domain"
+
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
@@ -237,7 +239,7 @@ func TestHouseNumberStore_UniquePerStreet(t *testing.T) {
 
 	f := newGeoObjectFixture(t)
 	ctx := t.Context()
-	existing := f.get(t, f.create(t, GeoObject{Name: "n", Group: "g-" + f.tag, StreetID: f.streetA, HouseNumberID: &f.houseA1, Latitude: 1, Longitude: 1}).ID)
+	existing := f.get(t, f.create(t, domain.GeoObject{Name: "n", Group: "g-" + f.tag, StreetID: f.streetA, HouseNumberID: &f.houseA1, Latitude: 1, Longitude: 1}).ID)
 
 	h, err := f.houseNumbers.Get(ctx, *existing.HouseNumberID)
 	if err != nil {
@@ -248,12 +250,12 @@ func TestHouseNumberStore_UniquePerStreet(t *testing.T) {
 
 	tests := []struct {
 		name    string
-		create  HouseNumber
+		create  domain.HouseNumber
 		wantErr error
 	}{
-		{name: "same number", create: HouseNumber{StreetID: f.streetA, Number: h.Number, Postcode: "1", Latitude: 1, Longitude: 1}, wantErr: ErrHouseNumberAlreadyExists},
-		{name: "same number on another street", create: HouseNumber{StreetID: f.streetB, Number: h.Number + 100, Postcode: "1", Latitude: 1, Longitude: 1}},
-		{name: "same number with addition", create: HouseNumber{StreetID: f.streetA, Number: h.Number, NumberAddition: &addition, Postcode: "1", Latitude: 1, Longitude: 1}},
+		{name: "same number", create: domain.HouseNumber{StreetID: f.streetA, Number: h.Number, Postcode: "1", Latitude: 1, Longitude: 1}, wantErr: domain.ErrHouseNumberAlreadyExists},
+		{name: "same number on another street", create: domain.HouseNumber{StreetID: f.streetB, Number: h.Number + 100, Postcode: "1", Latitude: 1, Longitude: 1}},
+		{name: "same number with addition", create: domain.HouseNumber{StreetID: f.streetA, Number: h.Number, NumberAddition: &addition, Postcode: "1", Latitude: 1, Longitude: 1}},
 	}
 
 	for _, tt := range tests {
@@ -274,8 +276,8 @@ func TestHouseNumberStore_UniquePerStreet(t *testing.T) {
 	}
 
 	other.Number = h.Number
-	if _, err := f.houseNumbers.Update(ctx, other.ID, other); !errors.Is(err, ErrHouseNumberAlreadyExists) {
-		t.Errorf("Update = %v, want %v", err, ErrHouseNumberAlreadyExists)
+	if _, err := f.houseNumbers.Update(ctx, other.ID, other); !errors.Is(err, domain.ErrHouseNumberAlreadyExists) {
+		t.Errorf("Update = %v, want %v", err, domain.ErrHouseNumberAlreadyExists)
 	}
 }
 
@@ -283,8 +285,8 @@ func TestBulkStreetInput_RejectsRepeatedNumber(t *testing.T) {
 	t.Parallel()
 
 	in := bulkStreet("Twice", 3, 3)
-	if err := in.Validate(); !errors.Is(err, ErrHouseNumberAlreadyExists) {
-		t.Errorf("Validate = %v, want %v", err, ErrHouseNumberAlreadyExists)
+	if err := in.Validate(); !errors.Is(err, domain.ErrHouseNumberAlreadyExists) {
+		t.Errorf("Validate = %v, want %v", err, domain.ErrHouseNumberAlreadyExists)
 	}
 
 	addition := "a"

@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"time"
 
+	"nilswitt.dev/tmd-address/internal/domain"
+
 	"github.com/gin-gonic/gin"
 
 	"nilswitt.dev/tmd-address/internal/store"
@@ -31,8 +33,8 @@ func registerTransferRoutes(rg gin.IRouter, transfer *store.TransferStore) {
 
 // sourceFilterFromQuery reads the manual and collector parameters shared by
 // export and import.
-func sourceFilterFromQuery(query url.Values) (store.SourceFilter, error) {
-	var filter store.SourceFilter
+func sourceFilterFromQuery(query url.Values) (domain.SourceFilter, error) {
+	var filter domain.SourceFilter
 
 	if v := query.Get("manual"); v != "" {
 		manual, err := strconv.ParseBool(v)
@@ -87,17 +89,17 @@ func handleExport(transfer *store.TransferStore) gin.HandlerFunc {
 
 // importOptionsFromQuery reads the import's filter, mode and dryRun
 // parameters.
-func importOptionsFromQuery(query url.Values) (store.ImportOptions, error) {
+func importOptionsFromQuery(query url.Values) (domain.ImportOptions, error) {
 	filter, err := sourceFilterFromQuery(query)
 	if err != nil {
-		return store.ImportOptions{}, err
+		return domain.ImportOptions{}, err
 	}
 
-	opts := store.ImportOptions{Filter: filter, Mode: store.ImportSkip}
+	opts := domain.ImportOptions{Filter: filter, Mode: domain.ImportSkip}
 
-	switch mode := store.ImportMode(query.Get("mode")); mode {
-	case "", store.ImportSkip:
-	case store.ImportUpdate:
+	switch mode := domain.ImportMode(query.Get("mode")); mode {
+	case "", domain.ImportSkip:
+	case domain.ImportUpdate:
 		opts.Mode = mode
 	default:
 		return opts, errors.New("mode must be skip or update")
@@ -122,7 +124,7 @@ func handleImport(transfer *store.TransferStore) gin.HandlerFunc {
 
 		extendDeadlines(c)
 
-		var doc store.Export
+		var doc domain.Export
 
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxImportBytes)
 		if err := json.NewDecoder(c.Request.Body).Decode(&doc); err != nil {
@@ -155,9 +157,9 @@ func handleImport(transfer *store.TransferStore) gin.HandlerFunc {
 // document conflicts with stored rows, or the import failed.
 func writeImportError(c *gin.Context, err error) {
 	switch {
-	case errors.Is(err, store.ErrNameTaken), errors.Is(err, store.ErrExternalIDTaken),
-		errors.Is(err, store.ErrStreetAlreadyExists), errors.Is(err, store.ErrHouseNumberAlreadyExists),
-		errors.Is(err, store.ErrGeoObjectMatchedTwice):
+	case errors.Is(err, domain.ErrNameTaken), errors.Is(err, domain.ErrExternalIDTaken),
+		errors.Is(err, domain.ErrStreetAlreadyExists), errors.Is(err, domain.ErrHouseNumberAlreadyExists),
+		errors.Is(err, domain.ErrGeoObjectMatchedTwice):
 		writeError(c, http.StatusConflict, err.Error())
 	default:
 		writeError(c, http.StatusInternalServerError, err.Error())

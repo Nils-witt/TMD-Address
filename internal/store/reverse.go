@@ -3,18 +3,11 @@ package store
 import (
 	"context"
 
+	"nilswitt.dev/tmd-address/internal/domain"
+
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
-
-// NearbyHouseNumber is a house number with its street and its distance from
-// a query point.
-type NearbyHouseNumber struct {
-	HouseNumber HouseNumber `json:"houseNumber"`
-	Street      Street      `json:"street"`
-	// DistanceMeters is the great-circle distance from the query point.
-	DistanceMeters float64 `json:"distanceMeters"`
-}
 
 // joinedStreet holds the street columns of a nearest-neighbour query,
 // prefixed with s_ because the joined tables share column names. Row structs
@@ -33,8 +26,8 @@ type joinedStreet struct {
 const streetSelect = `s.id AS s_id, s.city AS s_city, s.district AS s_district, s.name AS s_name,
        s.country AS s_country, s.latitude AS s_latitude, s.longitude AS s_longitude`
 
-func (c joinedStreet) street() Street {
-	return Street{
+func (c joinedStreet) street() domain.Street {
+	return domain.Street{
 		ID:        c.SID,
 		City:      c.SCity,
 		District:  c.SDistrict,
@@ -72,16 +65,16 @@ LIMIT @limit`
 
 // Nearest returns the limit house numbers closest to the point at lat and
 // lon, nearest first, each with its street.
-func (st *HouseNumberStore) Nearest(ctx context.Context, lat, lon float64, limit int) ([]NearbyHouseNumber, error) {
+func (st *HouseNumberStore) Nearest(ctx context.Context, lat, lon float64, limit int) ([]domain.NearbyHouseNumber, error) {
 	rows, err := queryAll[nearbyRow](ctx, st.db, nearestQuery, pgx.NamedArgs{"lat": lat, "lon": lon, argLimit: limit})
 	if err != nil {
 		return nil, err
 	}
 
-	nearby := make([]NearbyHouseNumber, 0, len(rows))
+	nearby := make([]domain.NearbyHouseNumber, 0, len(rows))
 	for _, r := range rows {
-		nearby = append(nearby, NearbyHouseNumber{
-			HouseNumber: HouseNumber{
+		nearby = append(nearby, domain.NearbyHouseNumber{
+			HouseNumber: domain.HouseNumber{
 				ID:             r.ID,
 				StreetID:       r.StreetID,
 				Number:         r.Number,
@@ -96,17 +89,6 @@ func (st *HouseNumberStore) Nearest(ctx context.Context, lat, lon float64, limit
 	}
 
 	return nearby, nil
-}
-
-// NearbyGeoObject is a geo object with its street, its house number if it has
-// one, and its distance from a query point.
-type NearbyGeoObject struct {
-	GeoObject   GeoObject    `json:"geoObject"`
-	Street      Street       `json:"street"`
-	HouseNumber *HouseNumber `json:"houseNumber,omitempty"`
-	// DistanceMeters is the great-circle distance from the query point to the
-	// geo object's own coordinates.
-	DistanceMeters float64 `json:"distanceMeters"`
 }
 
 // nearbyGeoObjectRow is one row of the GeoObjectStore.Nearest query. The
@@ -131,12 +113,12 @@ type nearbyGeoObjectRow struct {
 }
 
 // houseNumber returns the row's house number, or nil if it has none.
-func (r nearbyGeoObjectRow) houseNumber() *HouseNumber {
+func (r nearbyGeoObjectRow) houseNumber() *domain.HouseNumber {
 	if r.HouseNumberID == nil || r.HNumber == nil {
 		return nil
 	}
 
-	return &HouseNumber{
+	return &domain.HouseNumber{
 		ID:             *r.HouseNumberID,
 		StreetID:       r.StreetID,
 		Number:         *r.HNumber,
@@ -174,16 +156,16 @@ LIMIT @limit`
 
 // Nearest returns the limit geo objects closest to the point at lat and lon,
 // nearest first, each with its street and house number.
-func (st *GeoObjectStore) Nearest(ctx context.Context, lat, lon float64, limit int) ([]NearbyGeoObject, error) {
+func (st *GeoObjectStore) Nearest(ctx context.Context, lat, lon float64, limit int) ([]domain.NearbyGeoObject, error) {
 	rows, err := queryAll[nearbyGeoObjectRow](ctx, st.db, nearestGeoObjectsQuery, pgx.NamedArgs{"lat": lat, "lon": lon, argLimit: limit})
 	if err != nil {
 		return nil, err
 	}
 
-	nearby := make([]NearbyGeoObject, 0, len(rows))
+	nearby := make([]domain.NearbyGeoObject, 0, len(rows))
 	for _, r := range rows {
-		nearby = append(nearby, NearbyGeoObject{
-			GeoObject: GeoObject{
+		nearby = append(nearby, domain.NearbyGeoObject{
+			GeoObject: domain.GeoObject{
 				ID:            r.ID,
 				Name:          r.Name,
 				Group:         r.GroupName,

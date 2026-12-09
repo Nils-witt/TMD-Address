@@ -2,45 +2,12 @@ package store
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"slices"
-	"strings"
+
+	"nilswitt.dev/tmd-address/internal/domain"
 
 	"github.com/google/uuid"
 )
-
-// ErrOwnedByCollector is matched by the errors of writes refused because
-// they would change rows a collector owns: only its runs may do that.
-var ErrOwnedByCollector = errors.New("owned by a collector")
-
-// OwnedByCollectorError is a write refused because it would change rows of
-// the named collectors.
-type OwnedByCollectorError struct {
-	CollectorIDs []string
-	reason       string
-}
-
-func (e *OwnedByCollectorError) Error() string { return e.reason }
-
-// Is makes the error match ErrOwnedByCollector.
-func (e *OwnedByCollectorError) Is(target error) bool { return target == ErrOwnedByCollector }
-
-// ownedBy returns an OwnedByCollectorError whose message is format with the
-// collectors named in place of its one %s.
-func ownedBy(collectorIDs []string, format string) error {
-	quoted := make([]string, len(collectorIDs))
-	for i, id := range collectorIDs {
-		quoted[i] = fmt.Sprintf("%q", id)
-	}
-
-	names := "collector " + quoted[0]
-	if len(quoted) > 1 {
-		names = "collectors " + strings.Join(quoted, ", ")
-	}
-
-	return &OwnedByCollectorError{CollectorIDs: collectorIDs, reason: fmt.Sprintf(format, names)}
-}
 
 // Conditions that keep API writes off collectors' rows. Writes add them to
 // their WHERE clause, so the common case stays a single statement; only a
@@ -78,7 +45,7 @@ func refusal(ctx context.Context, q querier, what string, deps []dependants, tab
 	}
 
 	if collectorID != nil {
-		return ownedBy([]string{*collectorID}, "the "+what+" belongs to %s; only its runs can change it")
+		return domain.NewOwnedByCollectorError([]string{*collectorID}, "the "+what+" belongs to %s; only its runs can change it")
 	}
 
 	var owners []string
@@ -98,8 +65,8 @@ func refusal(ctx context.Context, q querier, what string, deps []dependants, tab
 	}
 
 	if len(owners) > 0 {
-		return ownedBy(owners, "rows of %s depend on the "+what+"; deleting it would change them")
+		return domain.NewOwnedByCollectorError(owners, "rows of %s depend on the "+what+"; deleting it would change them")
 	}
 
-	return ErrNotFound
+	return domain.ErrNotFound
 }

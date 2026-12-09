@@ -5,9 +5,11 @@ import (
 	"strings"
 	"testing"
 
+	"nilswitt.dev/tmd-address/internal/domain"
+
 	"github.com/google/uuid"
 
-	"nilswitt.dev/tmd-address/internal/collector/contract"
+	"nilswitt.dev/tmd-address/internal/domain/contract"
 )
 
 // ownershipFixture holds rows of a collector and manual rows that depend on
@@ -15,13 +17,13 @@ import (
 type ownershipFixture struct {
 	*syncFixture
 
-	owned       Street
-	ownedNumber HouseNumber
-	ownedGeo    GeoObject
+	owned       domain.Street
+	ownedNumber domain.HouseNumber
+	ownedGeo    domain.GeoObject
 	// manual holds a geo object of the collector; manualNumber is the
 	// target of another.
-	manual       Street
-	manualNumber HouseNumber
+	manual       domain.Street
+	manualNumber domain.HouseNumber
 }
 
 const ownedGeoName = "owned geo object"
@@ -36,7 +38,7 @@ func newOwnershipFixture(t *testing.T) ownershipFixture {
 
 	var err error
 
-	f.manual, err = NewStreetStore(f.db).Create(ctx, Street{
+	f.manual, err = NewStreetStore(f.db).Create(ctx, domain.Street{
 		Name: manual.Street, District: manual.District, City: manual.City, Country: manual.Country,
 		Latitude: f.lat, Longitude: f.lon,
 	})
@@ -44,7 +46,7 @@ func newOwnershipFixture(t *testing.T) ownershipFixture {
 		t.Fatal(err)
 	}
 
-	f.manualNumber, err = NewHouseNumberStore(f.db).Create(ctx, HouseNumber{
+	f.manualNumber, err = NewHouseNumberStore(f.db).Create(ctx, domain.HouseNumber{
 		StreetID: f.manual.ID, Number: 1, Postcode: "1", Latitude: f.lat, Longitude: f.lon,
 	})
 	if err != nil {
@@ -105,7 +107,7 @@ func TestOwnership_RefusesChangesToCollectorRows(t *testing.T) {
 			return err
 		}, geoOwned},
 		{"bulk delete including an owned geo object", func() error {
-			_, err := geo.DeleteMany(t.Context(), GeoObjectRefs{IDs: []uuid.UUID{f.ownedGeo.ID}, ExternalIDs: []string{"none"}})
+			_, err := geo.DeleteMany(t.Context(), domain.GeoObjectRefs{IDs: []uuid.UUID{f.ownedGeo.ID}, ExternalIDs: []string{"none"}})
 			return err
 		}, "some of the geo objects belong to"},
 		{"delete manual street holding owned rows", func() error { return streets.Delete(t.Context(), f.manual.ID) }, "depend on the street"},
@@ -131,8 +133,8 @@ func TestOwnership_RefusesChangesToCollectorRows(t *testing.T) {
 
 			err := tt.write()
 
-			var owned *OwnedByCollectorError
-			if !errors.Is(err, ErrOwnedByCollector) || !errors.As(err, &owned) || owned.CollectorIDs[0] != f.id ||
+			var owned *domain.OwnedByCollectorError
+			if !errors.Is(err, domain.ErrOwnedByCollector) || !errors.As(err, &owned) || owned.CollectorIDs[0] != f.id ||
 				!strings.Contains(err.Error(), tt.reason) || !strings.Contains(err.Error(), f.id) {
 				t.Errorf("err = %v, want ownership by %s mentioning %q", err, f.id, tt.reason)
 			}
@@ -148,7 +150,7 @@ func TestOwnership_AllowsManualWrites(t *testing.T) {
 	streets, numbers := NewStreetStore(f.db), NewHouseNumberStore(f.db)
 
 	// Adding a manual house number to a collector's street.
-	added, err := numbers.Create(ctx, HouseNumber{
+	added, err := numbers.Create(ctx, domain.HouseNumber{
 		StreetID: f.owned.ID, Number: 7, Postcode: "1", Latitude: f.lat, Longitude: f.lon,
 		CollectorID: &f.id, ExternalID: new("forged"),
 	})
@@ -167,7 +169,7 @@ func TestOwnership_AllowsManualWrites(t *testing.T) {
 	}
 
 	// Deleting rows that don't exist is still not found.
-	if err := streets.Delete(ctx, uuid.New()); !errors.Is(err, ErrNotFound) {
+	if err := streets.Delete(ctx, uuid.New()); !errors.Is(err, domain.ErrNotFound) {
 		t.Errorf("delete unknown street: err = %v, want ErrNotFound", err)
 	}
 

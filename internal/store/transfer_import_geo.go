@@ -3,28 +3,30 @@ package store
 import (
 	"fmt"
 
+	"nilswitt.dev/tmd-address/internal/domain"
+
 	"github.com/google/uuid"
 )
 
 // storedGeoObjects holds the stored geo objects an import may match.
 type storedGeoObjects struct {
-	byExternalID map[string]*GeoObject
-	byName       map[geoObjectNameKey]*GeoObject
+	byExternalID map[string]*domain.GeoObject
+	byName       map[domain.GeoObjectNameKey]*domain.GeoObject
 }
 
 // match returns the stored geo object g is, if any: the one with g's
 // external ID, else the one with g's group and name.
-func (s storedGeoObjects) match(g ExportGeoObject) *GeoObject {
+func (s storedGeoObjects) match(g domain.ExportGeoObject) *domain.GeoObject {
 	if g.ExternalID != nil {
 		if row := s.byExternalID[*g.ExternalID]; row != nil {
 			return row
 		}
 	}
 
-	return s.byName[geoObjectNameKey{g.Group, g.Name}]
+	return s.byName[domain.GeoObjectNameKey{Group: g.Group, Name: g.Name}]
 }
 
-func (imp *importer) importGeoObjects(in []ExportStreet) error {
+func (imp *importer) importGeoObjects(in []domain.ExportStreet) error {
 	stored, err := imp.storedGeoObjects(in)
 	if err != nil {
 		return err
@@ -32,16 +34,16 @@ func (imp *importer) importGeoObjects(in []ExportStreet) error {
 
 	matched := map[uuid.UUID]bool{}
 
-	var created []GeoObject
+	var created []domain.GeoObject
 
 	for i, s := range in {
 		for j, g := range s.GeoObjects {
-			row := GeoObject{
+			row := domain.GeoObject{
 				Name: g.Name, Group: g.Group, StreetID: imp.streetIDs[i], Latitude: g.Latitude, Longitude: g.Longitude,
 				ExternalID: g.ExternalID,
 			}
 			if g.HouseNumber != nil {
-				id := imp.houseNumberIDs[row.StreetID][g.HouseNumber.key()]
+				id := imp.houseNumberIDs[row.StreetID][g.HouseNumber.Key()]
 				row.HouseNumberID = &id
 			}
 
@@ -52,7 +54,7 @@ func (imp *importer) importGeoObjects(in []ExportStreet) error {
 			}
 
 			if matched[old.ID] {
-				return fmt.Errorf("streets[%d].geoObjects[%d]: %w", i, j, ErrGeoObjectMatchedTwice)
+				return fmt.Errorf("streets[%d].geoObjects[%d]: %w", i, j, domain.ErrGeoObjectMatchedTwice)
 			}
 
 			matched[old.ID] = true
@@ -78,7 +80,7 @@ func (imp *importer) importGeoObjects(in []ExportStreet) error {
 
 // geoObjectChanges returns the columns to set to turn old into g. A nil
 // external ID keeps the stored one, as GeoObjectStore.Update does.
-func geoObjectChanges(old, g GeoObject) map[string]any {
+func geoObjectChanges(old, g domain.GeoObject) map[string]any {
 	changes := coordinateChanges(old.Latitude, old.Longitude, g.Latitude, g.Longitude)
 
 	if old.Name != g.Name {
@@ -118,7 +120,7 @@ func equalPtr[T comparable](a, b *T) bool {
 
 // storedGeoObjects looks up the stored geo objects with the external IDs and
 // the group and name pairs of the imported ones.
-func (imp *importer) storedGeoObjects(in []ExportStreet) (storedGeoObjects, error) {
+func (imp *importer) storedGeoObjects(in []domain.ExportStreet) (storedGeoObjects, error) {
 	externalIDs, groups, names := []string{}, []string{}, []string{}
 
 	for _, s := range in {
@@ -131,10 +133,10 @@ func (imp *importer) storedGeoObjects(in []ExportStreet) (storedGeoObjects, erro
 		}
 	}
 
-	stored := storedGeoObjects{byExternalID: map[string]*GeoObject{}, byName: map[geoObjectNameKey]*GeoObject{}}
-	byID := map[uuid.UUID]*GeoObject{}
+	stored := storedGeoObjects{byExternalID: map[string]*domain.GeoObject{}, byName: map[domain.GeoObjectNameKey]*domain.GeoObject{}}
+	byID := map[uuid.UUID]*domain.GeoObject{}
 
-	add := func(rows []GeoObject) {
+	add := func(rows []domain.GeoObject) {
 		for _, r := range rows {
 			row := byID[r.ID]
 			if row == nil {
@@ -146,11 +148,11 @@ func (imp *importer) storedGeoObjects(in []ExportStreet) (storedGeoObjects, erro
 				stored.byExternalID[*row.ExternalID] = row
 			}
 
-			stored.byName[geoObjectNameKey{row.Group, row.Name}] = row
+			stored.byName[domain.GeoObjectNameKey{Group: row.Group, Name: row.Name}] = row
 		}
 	}
 
-	rows, err := queryAll[GeoObject](imp.ctx, imp.tx, "SELECT "+geoObjectColumns+` FROM geo_objects
+	rows, err := queryAll[domain.GeoObject](imp.ctx, imp.tx, "SELECT "+geoObjectColumns+` FROM geo_objects
 		WHERE external_id = ANY($1) OR (group_name, name) IN (SELECT * FROM unnest($2::text[], $3::text[]))
 		ORDER BY id FOR UPDATE`, externalIDs, groups, names)
 	if err != nil {

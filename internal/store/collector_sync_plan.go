@@ -4,9 +4,11 @@ import (
 	"fmt"
 	"math"
 
+	"nilswitt.dev/tmd-address/internal/domain"
+
 	"github.com/google/uuid"
 
-	"nilswitt.dev/tmd-address/internal/collector/contract"
+	"nilswitt.dev/tmd-address/internal/domain/contract"
 )
 
 // plannedAddress is a valid, unique address of a collector output.
@@ -48,7 +50,7 @@ func describeAddress(a contract.Address) string {
 
 func (s *syncer) skipAddress(index int, a contract.Address, reason string) {
 	s.stats.HouseNumbers.Skipped++
-	s.issues.add(SyncIssue{Kind: IssueSkipped, Entity: EntityAddress, Index: &index, Key: describeAddress(a), Reason: reason})
+	s.issues.add(domain.SyncIssue{Kind: domain.IssueSkipped, Entity: domain.EntityAddress, Index: &index, Key: describeAddress(a), Reason: reason})
 }
 
 // planAddresses drops invalid and repeated addresses and groups the rest by
@@ -184,7 +186,7 @@ func describeGeoObject(g contract.GeoObject) string {
 
 func (s *syncer) skipGeoObject(index int, g contract.GeoObject, reason string) {
 	s.stats.GeoObjects.Skipped++
-	s.issues.add(SyncIssue{Kind: IssueSkipped, Entity: EntityGeoObject, Index: &index, Key: describeGeoObject(g), Reason: reason})
+	s.issues.add(domain.SyncIssue{Kind: domain.IssueSkipped, Entity: domain.EntityGeoObject, Index: &index, Key: describeGeoObject(g), Reason: reason})
 }
 
 // planGeoObjects drops invalid and repeated geo objects.

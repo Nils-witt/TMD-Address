@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"net/url"
 
+	"nilswitt.dev/tmd-address/internal/domain"
+
 	"github.com/gin-gonic/gin"
 
 	"github.com/google/uuid"
@@ -27,9 +29,9 @@ func registerGeoObjectRoutes(rg gin.IRouter, geoObjects *store.GeoObjectStore) {
 // isGeoObjectReferenceError reports whether err means the geo object's street
 // or house number reference is invalid, which is the client's fault.
 func isGeoObjectReferenceError(err error) bool {
-	return errors.Is(err, store.ErrStreetNotFound) ||
-		errors.Is(err, store.ErrHouseNumberNotFound) ||
-		errors.Is(err, store.ErrHouseNumberNotOnStreet)
+	return errors.Is(err, domain.ErrStreetNotFound) ||
+		errors.Is(err, domain.ErrHouseNumberNotFound) ||
+		errors.Is(err, domain.ErrHouseNumberNotOnStreet)
 }
 
 // writeGeoObjectWriteError writes the response for an error returned by a
@@ -38,9 +40,9 @@ func writeGeoObjectWriteError(c *gin.Context, err error) {
 	switch {
 	case isGeoObjectReferenceError(err):
 		writeError(c, http.StatusBadRequest, err.Error())
-	case errors.Is(err, store.ErrExternalIDTaken), errors.Is(err, store.ErrNameTaken), errors.Is(err, store.ErrOwnedByCollector):
+	case errors.Is(err, domain.ErrExternalIDTaken), errors.Is(err, domain.ErrNameTaken), errors.Is(err, domain.ErrOwnedByCollector):
 		writeError(c, http.StatusConflict, err.Error())
-	case errors.Is(err, store.ErrNotFound):
+	case errors.Is(err, domain.ErrNotFound):
 		writeError(c, http.StatusNotFound, "geo object not found")
 	default:
 		writeError(c, http.StatusInternalServerError, err.Error())
@@ -49,7 +51,7 @@ func writeGeoObjectWriteError(c *gin.Context, err error) {
 
 func handleCreateGeoObject(geoObjects *store.GeoObjectStore) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		var g store.GeoObject
+		var g domain.GeoObject
 		if err := json.NewDecoder(c.Request.Body).Decode(&g); err != nil {
 			writeError(c, http.StatusBadRequest, "invalid JSON body")
 			return
@@ -74,7 +76,7 @@ func handleListGeoObjects(geoObjects *store.GeoObjectStore) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		query := c.Request.URL.Query()
 
-		filter := store.GeoObjectFilter{
+		filter := domain.GeoObjectFilter{
 			Name:             query.Get("name"),
 			Group:            query.Get("group"),
 			ExternalID:       query.Get("externalId"),
@@ -113,7 +115,7 @@ func handleGetGeoObject(geoObjects *store.GeoObjectStore) gin.HandlerFunc {
 		}
 
 		g, err := geoObjects.Get(c.Request.Context(), id)
-		if errors.Is(err, store.ErrNotFound) {
+		if errors.Is(err, domain.ErrNotFound) {
 			writeError(c, http.StatusNotFound, "geo object not found")
 			return
 		}
@@ -135,7 +137,7 @@ func handleUpdateGeoObject(geoObjects *store.GeoObjectStore) gin.HandlerFunc {
 			return
 		}
 
-		var g store.GeoObject
+		var g domain.GeoObject
 		if err := json.NewDecoder(c.Request.Body).Decode(&g); err != nil {
 			writeError(c, http.StatusBadRequest, "invalid JSON body")
 			return
@@ -180,7 +182,7 @@ type bulkDeleteResult struct {
 
 func handleBulkDeleteGeoObjects(geoObjects *store.GeoObjectStore) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		var refs store.GeoObjectRefs
+		var refs domain.GeoObjectRefs
 		if err := json.NewDecoder(c.Request.Body).Decode(&refs); err != nil {
 			writeError(c, http.StatusBadRequest, "invalid JSON body")
 			return
@@ -192,7 +194,7 @@ func handleBulkDeleteGeoObjects(geoObjects *store.GeoObjectStore) gin.HandlerFun
 		}
 
 		deleted, err := geoObjects.DeleteMany(c.Request.Context(), refs)
-		if errors.Is(err, store.ErrOwnedByCollector) {
+		if errors.Is(err, domain.ErrOwnedByCollector) {
 			writeError(c, http.StatusConflict, err.Error())
 			return
 		}
@@ -210,7 +212,7 @@ func handleBulkDeleteGeoObjects(geoObjects *store.GeoObjectStore) gin.HandlerFun
 // is empty or too long.
 func externalIDFromRequest(c *gin.Context) (string, error) {
 	externalID := c.Param("externalId")
-	if err := (store.GeoObject{ExternalID: &externalID}).ValidateExternalID(); err != nil {
+	if err := (domain.GeoObject{ExternalID: &externalID}).ValidateExternalID(); err != nil {
 		return "", err
 	}
 
@@ -225,7 +227,7 @@ func handleUpsertGeoObjectByExternalID(geoObjects *store.GeoObjectStore) gin.Han
 			return
 		}
 
-		var g store.GeoObject
+		var g domain.GeoObject
 		if err := json.NewDecoder(c.Request.Body).Decode(&g); err != nil {
 			writeError(c, http.StatusBadRequest, "invalid JSON body")
 			return
