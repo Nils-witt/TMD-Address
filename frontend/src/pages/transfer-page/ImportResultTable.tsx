@@ -1,22 +1,27 @@
 import { Table, TableBody, TableCell, TableHead, TableRow, Typography } from '@mui/material';
-import { useTranslation } from 'react-i18next';
 import type { ImportEntityStats, ImportResult } from '../../api/types';
 
 const COLUMNS: (keyof ImportEntityStats)[] = ['created', 'updated', 'unchanged', 'skipped'];
 
+const COLUMN_LABELS: Record<keyof ImportEntityStats, string> = {
+  created: 'Created',
+  updated: 'Updated',
+  unchanged: 'Unchanged',
+  skipped: 'Skipped',
+};
+
 /** What an import did, or would do, per kind of row. */
 export default function ImportResultTable({ result }: { result: ImportResult }) {
-  const { t } = useTranslation();
   const rows: { label: string; stats: ImportEntityStats }[] = [
-    { label: t('nav.streets'), stats: result.streets },
-    { label: t('nav.houseNumbers'), stats: result.houseNumbers },
-    { label: t('nav.geoObjects'), stats: result.geoObjects },
+    { label: 'Streets', stats: result.streets },
+    { label: 'House numbers', stats: result.houseNumbers },
+    { label: 'Geo objects', stats: result.geoObjects },
   ];
 
   return (
     <div>
       <Typography variant="subtitle1" component="h2">
-        {result.dryRun ? t('transfer.previewResult') : t('transfer.importResult')}
+        {result.dryRun ? 'Preview: nothing was changed' : 'Imported'}
       </Typography>
       <Table size="small">
         <TableHead>
@@ -24,7 +29,7 @@ export default function ImportResultTable({ result }: { result: ImportResult }) 
             <TableCell />
             {COLUMNS.map((column) => (
               <TableCell key={column} align="right">
-                {t(`transfer.stats.${column}`)}
+                {COLUMN_LABELS[column]}
               </TableCell>
             ))}
           </TableRow>
@@ -45,7 +50,8 @@ export default function ImportResultTable({ result }: { result: ImportResult }) 
         </TableBody>
       </Table>
       <Typography variant="body2" color="text.secondary">
-        {t('transfer.skippedHint')}
+        Skipped rows differ from the file but were kept, because a collector owns them or because
+        stored rows are kept as they are.
       </Typography>
     </div>
   );

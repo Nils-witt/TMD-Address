@@ -1,6 +1,5 @@
 import { type SubmitEvent, useState } from 'react';
 import { Button, Stack, TextField } from '@mui/material';
-import { useTranslation } from 'react-i18next';
 import type { HouseNumber, HouseNumberInput } from '../../api/types';
 import CoordinateFields from '../../components/CoordinateFields';
 import ErrorBanner from '../../components/ErrorBanner';
@@ -24,7 +23,6 @@ function HouseNumberForm({
   onClose: () => void;
   onSubmit: (input: HouseNumberInput) => Promise<void>;
 }) {
-  const { t } = useTranslation();
   const [number, setNumber] = useState(houseNumber ? String(houseNumber.number) : '');
   const [numberAddition, setNumberAddition] = useState(houseNumber?.numberAddition ?? '');
   const [postcode, setPostcode] = useState(houseNumber?.postcode ?? defaultPostcode);
@@ -37,12 +35,12 @@ function HouseNumberForm({
     e.preventDefault();
     const parsedNumber = Number(number.trim());
     if (!Number.isInteger(parsedNumber) || parsedNumber < 1) {
-      setError(t('houseNumberDialog.invalidNumber'));
+      setError('The number must be a whole number of at least 1.');
       return;
     }
     const coordinates = parseCoordinates(latitude, longitude);
     if (!coordinates) {
-      setError(t('fields.invalidCoordinates'));
+      setError('Enter a latitude between -90 and 90 and a longitude between -180 and 180.');
       return;
     }
     setError(null);
@@ -72,7 +70,7 @@ function HouseNumberForm({
       <ErrorBanner message={error} />
       <Stack direction="row" spacing={2}>
         <TextField
-          label={t('fields.number')}
+          label="Number"
           size="small"
           required
           fullWidth
@@ -82,7 +80,7 @@ function HouseNumberForm({
           onChange={(e) => setNumber(e.target.value)}
         />
         <TextField
-          label={t('fields.numberAddition')}
+          label="Addition"
           size="small"
           fullWidth
           placeholder="a"
@@ -91,7 +89,7 @@ function HouseNumberForm({
         />
       </Stack>
       <TextField
-        label={t('fields.postcode')}
+        label="Postcode"
         size="small"
         required
         value={postcode}
@@ -105,10 +103,10 @@ function HouseNumberForm({
       />
       <Stack direction="row" spacing={1} className="house-number-dialog__actions">
         <Button onClick={onClose} disabled={submitting}>
-          {t('common.cancel')}
+          Cancel
         </Button>
         <Button type="submit" variant="contained" disabled={submitting}>
-          {houseNumber ? t('common.save') : t('common.create')}
+          {houseNumber ? 'Save' : 'Create'}
         </Button>
       </Stack>
     </Stack>
@@ -132,14 +130,11 @@ export default function HouseNumberDialog({
   onClose: () => void;
   onSubmit: (input: HouseNumberInput) => Promise<void>;
 }) {
-  const { t } = useTranslation();
   return (
     <Modal
       open={open}
       title={
-        houseNumber
-          ? t('houseNumberDialog.editTitle', { number: formatHouseNumber(houseNumber) })
-          : t('houseNumberDialog.newTitle')
+        houseNumber ? `Edit house number ${formatHouseNumber(houseNumber)}` : 'New house number'
       }
       onClose={onClose}
     >

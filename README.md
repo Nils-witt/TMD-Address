@@ -1,4 +1,4 @@
-# address-serv
+# TMD-Address (tmd-address)
 
 An address lookup and management service: streets, house numbers and geo
 objects (named points such as hydrants or hospitals, grouped by `group`),
@@ -10,7 +10,8 @@ suggests addresses from it while a user types, and the tile server
 ([TMD-Tiles](https://github.com/Nils-witt/TMD-Tiles)) pushes its geo objects
 here and looks addresses up. To run it behind a reverse proxy (TLS, forwarded
 headers, WebSockets, body sizes, rate limiting, mTLS), see
-[docs/REVERSE-PROXY.md](docs/REVERSE-PROXY.md).
+[docs/REVERSE-PROXY.md](docs/REVERSE-PROXY.md). Coming from address-serv, read
+[docs/UPGRADING.md](docs/UPGRADING.md) first.
 
 ## Features
 
@@ -22,7 +23,7 @@ headers, WebSockets, body sizes, rate limiting, mTLS), see
   request per form field), and **reverse geocoding** of a coordinate to the
   nearest addresses and places.
 - **Collectors**: executables in `COLLECTORS_DIR` that fetch addresses from a
-  source (open data, OpenStreetMap, another address-serv) and are synced into
+  source (open data, OpenStreetMap, another tmd-address) and are synced into
   the database. Run them on demand or on a cron schedule, configure their
   settings in the UI, and follow their runs and logs live. Rows a collector
   owns are read-only in the API. See
@@ -31,14 +32,16 @@ headers, WebSockets, body sizes, rate limiting, mTLS), see
 - **Export and import** of streets with their house numbers and geo objects as
   one JSON document keyed by natural keys, to move data between instances.
 - **Authentication**: OIDC access tokens for writes, read-only access for the
-  tokens of other applications (`OIDC_READONLY_ISSUER_URLS`) and for clients
-  an mTLS proxy names (`PROXY_AUTH_HEADER`), and personal API tokens (`asv_…`)
-  for scripts.
+  tokens of other applications (`OIDC_READONLY_ISSUERS`) and for clients
+  an mTLS proxy names (`PROXY_AUTH_HEADER`), and static API tokens
+  (`tmd_address_api_…`, tmd-kit's, the same as in the other TMD services) for
+  scripts and service accounts. The tokens of a user the API's directory sync
+  disables are revoked over RabbitMQ.
 - **OIDC back-channel logout**, shared with the other TMD services over
   RabbitMQ.
 - **Service discovery** over RabbitMQ: announces itself and hands the tile
   server an API token automatically.
-- **Web UI** in English and German, and the **OpenAPI** spec with Swagger UI
+- **Web UI** in English, and the **OpenAPI** spec with Swagger UI
   at `/docs`.
 
 ## Dependencies
@@ -52,14 +55,14 @@ headers, WebSockets, body sizes, rate limiting, mTLS), see
 
 Clients in the TMD stack: the SPA (read-only, with its users' tokens) and the
 tile server (with a service token from service discovery, or
-`ADDRESS_SERVER_TOKEN`).
+`ADDRESS_TOKEN`).
 
 ## Quick start
 
 ```sh
-docker compose up -d postgres        # local PostgreSQL on POSTGRES_PORT
-cp .env.example .env                 # then set OIDC_ISSUER_URL and OIDC_AUDIENCE
-go run ./cmd/address-serv
+docker compose up -d postgres        # local PostgreSQL on port 5438
+cp .env.example .env                 # then set OIDC_ISSUER and OIDC_CLIENT_ID
+go run ./cmd/address
 ```
 
 Build the UI first (`npm ci && npm run build` in `frontend/`) to have it
@@ -68,7 +71,12 @@ the UI and http://localhost:8080/docs for the API.
 
 The image (`ghcr.io/nils-witt/tmd-address`) is distroless: it has no shell, so
 collectors mounted at `/collectors` must be static binaries. Its
-`HEALTHCHECK` runs `address-serv healthcheck`, which calls `GET /api/version`.
+`HEALTHCHECK` runs `address healthcheck`, which calls `GET /health`.
+
+The probes need no token: `GET /health` (liveness), `GET /ready` (the
+database answers; 503 while shutting down) and `GET /api/status` (build and
+instance). On SIGTERM the server answers not ready and lets requests in
+flight finish.
 
 ## Configuration
 
@@ -76,39 +84,47 @@ Configuration comes only from environment variables; a `.env` file in the
 working directory is read too. [`.env.example`](.env.example) explains each
 one.
 
+Every setting is checked at startup, and an invalid one stops the server
+with an error that names it. A value that doesn't parse, such as a number
+written as a word, names the setting's Go field and quotes the value. The
+server takes no command-line arguments other than `healthcheck`.
+
 | Variable | Default | Description |
 | --- | --- | --- |
-| `LISTEN_ADDR` | `:8080` | Listen address |
-| `DATABASE_URL` | built from `POSTGRES_*` | PostgreSQL connection string |
-| `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `POSTGRES_SSLMODE` | `localhost`, `5432`, `address_serv`, `address_serv`, `address_serv`, `disable` | Connection settings when `DATABASE_URL` is unset |
-| `OIDC_ISSUER_URL` | required | Issuer whose access tokens may write |
-| `OIDC_AUDIENCE` | required | `aud` those tokens must carry |
-| `OIDC_JWKS_URL` | from discovery | Override of the issuer's JWKS URL |
-| `OIDC_CLIENT_ID` | `OIDC_AUDIENCE` | Public client the UI signs in with (redirect URIs `<base URL>/ui/callback`, post-logout `<base URL>/ui/login`) |
-| `OIDC_SCOPE` | `openid profile email` | Scopes the UI requests |
-| `OIDC_READONLY_ISSUER_URLS` | empty | Further issuers whose tokens (any audience) may only look addresses up, comma or space separated |
-| `OIDC_LOGOUT_AUDIENCE` | `OIDC_CLIENT_ID` | `aud` of the provider's logout tokens (back-channel logout URL `<base URL>/auth/backchannel-logout`) |
+| `HTTP_ADDR` | `:8080` | Listen address, `host:port` |
+| `ADMIN_GROUP` | empty (nobody) | Group (in `OIDC_GROUPS_CLAIM`) whose members are admins: they manage collectors and the API tokens of service accounts |
+| `DATABASE_URL` | required | PostgreSQL connection string |
+| `OIDC_ISSUER` | required | Issuer whose access tokens have full access; the UI signs in there |
+| `OIDC_CLIENT_ID` | required | Public client the UI signs in with (redirect URIs `<base URL>/ui/callback`, post-logout `<base URL>/ui/login`) |
+| `OIDC_AUDIENCE` | same as `OIDC_CLIENT_ID` | The one `aud` full-access tokens must carry |
+| `OIDC_SCOPES` | `openid profile email` | Scopes the UI requests, the full list, space-separated |
+| `OIDC_GROUPS_CLAIM` | `groups` | Claim holding the user's groups, for `ADMIN_GROUP` |
+| `OIDC_TRUSTED_ISSUERS` | empty | Further issuers whose tokens (for `OIDC_AUDIENCE`) have full access, comma-separated |
+| `OIDC_READONLY_ISSUERS` | empty | Further issuers whose tokens (any audience) may only look addresses up, comma-separated |
+| `OIDC_DISCOVERY_TIMEOUT` | `15s` | Bound on discovering every issuer at startup |
+| `OIDC_LOGOUT_AUDIENCE` | same as `OIDC_CLIENT_ID` | `aud` of the provider's logout tokens (back-channel logout URL `<base URL>/auth/backchannel-logout`) |
 | `OIDC_LOGOUT_RETENTION` | `24h` | How long a logout is remembered; longer than access tokens live |
-| `CORS_ALLOWED_ORIGIN` | `*` | Browser origins allowed to call the API; list them for credentialed (client certificate) requests |
+| `CORS_ALLOWED_ORIGINS` | `*` | Browser origins allowed to call the API, comma-separated; list them for credentialed (client certificate) requests |
 | `PROXY_AUTH_HEADER` | empty (off) | Header in which an mTLS proxy names a verified client; such requests are read-only. Requires `TRUSTED_PROXIES` |
 | `TRUSTED_PROXIES` | empty | IPs/CIDRs of proxies whose `PROXY_AUTH_HEADER` is accepted |
-| `AMQP_URL` | empty (off) | RabbitMQ for shared logouts and service discovery |
+| `AMQP_URL` | empty (off) | RabbitMQ for shared logouts, service discovery and revoking the tokens of disabled users |
 | `AMQP_LOGOUT_EXCHANGE` | `oidc.logout` | Fanout exchange of the logouts; the same in every service |
 | `AMQP_LOGOUT_QUEUE` | `oidc.logout.address` | This service's durable queue |
 | `SERVICE_DISCOVERY_SECRET` | empty (off) | Secret shared by the TMD services, at least 32 bytes |
-| `SERVICE_URL` | empty | URL the other services reach address-serv at, e.g. `http://address:8080` |
+| `SERVICE_URL` | empty | URL the other services reach tmd-address at, e.g. `http://address:8080` |
 | `SERVICE_TOKEN_CLIENTS` | `tiles` | Services that get an API token over service discovery |
 | `SERVICE_TOKEN_TTL` | `168h` | Lifetime of those tokens |
-| `SERVICE_ANNOUNCE_INTERVAL` | `1m` | How often address-serv announces itself |
-| `COLLECTORS_DIR` | `collectors` next to the binary (`/collectors` in the image) | Folder of the collector executables |
-| `COLLECTOR_ADMIN_GROUP` | empty (nobody) | `groups` claim value whose members manage collectors |
+| `SERVICE_ANNOUNCE_INTERVAL` | `1m` | How often tmd-address announces itself |
+| `COLLECTORS_DIR` | a `collectors` folder next to the binary (`/collectors` in the image) | Folder of the collector executables |
 | `COLLECTOR_TIMEOUT` | `10m` | A collector run is killed after this long |
 | `COLLECTOR_GEO_MAX_DISTANCE_M` | `100` | Geo objects without an address are attached to the nearest house number within this distance; `0` disables |
 | `COLLECTOR_RUN_HISTORY` | `50` | Runs kept per collector |
 | `TZ` | UTC in the image | Time zone of collector schedules without a `CRON_TZ=` prefix |
+| `LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
+| `LOG_FORMAT` | `json` | `json` or `text` |
 
 The settings a reverse proxy has to match (`TRUSTED_PROXIES`,
-`PROXY_AUTH_HEADER`, `CORS_ALLOWED_ORIGIN`) are explained in
+`PROXY_AUTH_HEADER`, `CORS_ALLOWED_ORIGINS`) are explained in
 [docs/REVERSE-PROXY.md](docs/REVERSE-PROXY.md).
 
 ## Development
@@ -116,9 +132,9 @@ The settings a reverse proxy has to match (`TRUSTED_PROXIES`,
 ```sh
 make help              # list the targets
 make ui                # build the embedded UI into frontend/dist
-make build             # bin/address-serv, with whatever is in frontend/dist
-make run               # go run ./cmd/address-serv (reads .env)
-make test              # tests with -race -shuffle=on
+make build             # bin/address, with whatever is in frontend/dist
+make run               # go run ./cmd/address (reads .env)
+make test              # Go tests with -race -shuffle=on, and the UI's vitest tests
 make cover             # coverage profile, report only
 make lint              # golangci-lint v2 (.golangci.yaml, the shared TMD config) and oxlint for the UI
 make fmt               # format Go and UI; make fmt-check fails on unformatted files
@@ -126,11 +142,13 @@ make vuln              # govulncheck
 make check             # lint, vuln and test: what CI runs
 make docker            # build the container image
 make hooks             # enable the git pre-commit hook (once per clone)
-cd frontend && npm ci && npm run dev   # proxies /api, /ui-config, /healthz, /docs to :8080
+cd frontend && npm ci && npm run dev   # proxies /api, /ui-config, /docs, /health, /ready to :8080
 ```
 
+The UI is described in [`frontend/README.md`](frontend/README.md).
+
 Store and API integration tests need a throwaway PostgreSQL and run only with
-`ADDRESS_SERV_TEST_DSN` set; they wipe that database.
+`TEST_DATABASE_URL` set; they wipe that database.
 
 ### Pre-commit hook
 
@@ -142,13 +160,13 @@ the staged files:
 | Hygiene | trailing whitespace and conflict markers, missing final newline, files over 1 MiB, YAML syntax (`tools/yamlcheck`) |
 | Secrets | rejects `.env*` (except `.env.example`) and key files. Uses [gitleaks](https://github.com/gitleaks/gitleaks) if installed, otherwise built-in patterns |
 | Go (only when Go files changed) | `go mod tidy -diff`, `golangci-lint fmt --diff`, `golangci-lint run`, `go test -short ./...` |
-| UI (only when `frontend/` changed) | oxlint, and Prettier on the staged UI files |
+| UI (only when `frontend/` changed) | oxlint, Prettier on the staged UI files, `tsc -b` and the vitest tests |
 
 Run the checks without committing via `./.githooks/pre-commit`, and skip them once with `git commit --no-verify`.
 
 ### CI
 
-CI runs the Go tests, golangci-lint, govulncheck, the UI's format check, lint and build, and CodeQL. It also compares
+CI runs the Go tests, golangci-lint, govulncheck, the UI's format check, lint, tests and build, and CodeQL. It also compares
 the shared section of `CLAUDE.md` with the TMD root's copy. The TMD repository is private, so the check reads it with
 the Actions secret `TMD_ROOT_TOKEN`, a fine-grained token that can only read Nils-witt/TMD's contents. Dependabot runs
 get no Actions secrets and skip the comparison.
@@ -158,7 +176,7 @@ get no Actions secrets and skip the comparison.
 Push a `v*` tag (for example `v1.4.0`). The Docker workflow builds the image, scans it with Trivy (fixable HIGH and
 CRITICAL findings stop it) and pushes it to `ghcr.io/nils-witt/tmd-address` with the semver tags, and `latest` unless
 the tag is a pre-release (`v1.4.0-rc.1`). Pushes to `main` publish the `main` tag. The Release workflow runs
-GoReleaser, which attaches the `address-serv` binaries for Linux and macOS to a GitHub release.
+GoReleaser, which attaches the `address` binaries (project `tmd-address`) for Linux and macOS to a GitHub release.
 
 ## License
 

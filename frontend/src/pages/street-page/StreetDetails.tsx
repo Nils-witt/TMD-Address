@@ -1,11 +1,9 @@
 import { Button, Link, Paper, Stack, Typography } from '@mui/material';
-import DeleteIcon from '@mui/icons-material/Delete';
-import EditIcon from '@mui/icons-material/Edit';
-import { useTranslation } from 'react-i18next';
 import type { Street } from '../../api/types';
 import { formatCoordinates, osmUrl } from '../../lib/format';
 import CollectorChip from '../../components/CollectorChip';
 import './StreetDetails.scss';
+import SymbolIcon from '@/components/symbols/SymbolIcon';
 
 export default function StreetDetails({
   street,
@@ -16,7 +14,6 @@ export default function StreetDetails({
   onEdit: () => void;
   onDelete: () => void;
 }) {
-  const { t } = useTranslation();
   return (
     <Paper className="street-details">
       <div className="street-details__text">
@@ -27,7 +24,7 @@ export default function StreetDetails({
           {[street.district, street.city, street.country].filter(Boolean).join(' · ')}
         </Typography>
         <Typography variant="body2" color="text.secondary">
-          {t('fields.coordinates')}:{' '}
+          Coordinates:{' '}
           <Link
             href={osmUrl(street.latitude, street.longitude)}
             target="_blank"
@@ -43,11 +40,16 @@ export default function StreetDetails({
           <CollectorChip collectorId={street.collectorId} />
         ) : (
           <>
-            <Button variant="outlined" startIcon={<EditIcon />} onClick={onEdit}>
-              {t('common.edit')}
+            <Button variant="outlined" startIcon={<SymbolIcon name="edit" />} onClick={onEdit}>
+              Edit
             </Button>
-            <Button variant="outlined" color="error" startIcon={<DeleteIcon />} onClick={onDelete}>
-              {t('common.delete')}
+            <Button
+              variant="outlined"
+              color="error"
+              startIcon={<SymbolIcon name="delete" />}
+              onClick={onDelete}
+            >
+              Delete
             </Button>
           </>
         )}

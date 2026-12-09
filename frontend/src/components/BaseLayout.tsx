@@ -1,4 +1,4 @@
-import { Link, NavLink, Outlet } from 'react-router-dom';
+import { Link, NavLink, Outlet } from 'react-router';
 import {
   AppBar,
   Box,
@@ -11,18 +11,15 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import { useTranslation } from 'react-i18next';
 import Footer from './Footer.tsx';
-import LanguageSwitcher from './LanguageSwitcher.tsx';
 import { useAuth } from '../hooks/useAuth.ts';
 import { useCollectorAccess } from '../hooks/useCollectors.ts';
 import './BaseLayout.scss';
-import MenuIcon from '@mui/icons-material/Menu';
 import { useState, type MouseEvent } from 'react';
 import { ROUTES } from '../routes.ts';
+import SymbolIcon from '@/components/symbols/SymbolIcon';
 
 export default function BaseLayout() {
-  const { t } = useTranslation();
   const { username, logout } = useAuth();
   const [anchorElNav, setAnchorElNav] = useState<null | HTMLElement>(null);
   const [anchorElUser, setAnchorElUser] = useState<null | HTMLElement>(null);
@@ -30,11 +27,11 @@ export default function BaseLayout() {
   // Only members of the admin group may manage collectors.
   const collectorAccess = useCollectorAccess();
   const tabs: { to: string; label: string }[] = [
-    { to: ROUTES.streets, label: t('nav.streets') },
-    { to: ROUTES.houseNumbers, label: t('nav.houseNumbers') },
-    { to: ROUTES.geoObjects, label: t('nav.geoObjects') },
-    { to: ROUTES.transfer, label: t('nav.transfer') },
-    ...(collectorAccess ? [{ to: ROUTES.collectors, label: t('nav.collectors') }] : []),
+    { to: ROUTES.streets, label: 'Streets' },
+    { to: ROUTES.houseNumbers, label: 'House numbers' },
+    { to: ROUTES.geoObjects, label: 'Geo objects' },
+    { to: ROUTES.transfer, label: 'Import & export' },
+    ...(collectorAccess ? [{ to: ROUTES.collectors, label: 'Collectors' }] : []),
   ];
 
   const handleOpenNavMenu = (event: MouseEvent<HTMLElement>) => {
@@ -65,13 +62,13 @@ export default function BaseLayout() {
             <Box className="base-layout__nav-toggle">
               <IconButton
                 size="large"
-                aria-label={t('nav.openNavMenu')}
+                aria-label="Open navigation menu"
                 aria-controls="nav-menu"
                 aria-haspopup="true"
                 onClick={handleOpenNavMenu}
                 color="inherit"
               >
-                <MenuIcon />
+                <SymbolIcon name="menu" />
               </IconButton>
               <Menu
                 id="nav-menu"
@@ -107,7 +104,7 @@ export default function BaseLayout() {
               to={ROUTES.root}
               className="base-layout__brand"
             >
-              {t('nav.brand')}
+              Address Serve
             </Typography>
 
             <Box className="base-layout__nav">
@@ -122,12 +119,11 @@ export default function BaseLayout() {
                 </Button>
               ))}
               <Button href="/docs" target="_blank" className="base-layout__nav-link">
-                {t('nav.apiDocs')}
+                API docs
               </Button>
             </Box>
             <Box className="base-layout__actions">
-              <LanguageSwitcher />
-              <Tooltip title={t('nav.account')}>
+              <Tooltip title="Account">
                 <Button
                   onClick={handleOpenUserMenu}
                   aria-controls="user-menu"
@@ -152,9 +148,9 @@ export default function BaseLayout() {
                 onClose={handleCloseUserMenu}
               >
                 <MenuItem component={Link} to={ROUTES.apiTokens} onClick={handleCloseUserMenu}>
-                  {t('nav.apiTokens')}
+                  API tokens
                 </MenuItem>
-                <MenuItem onClick={handleLogout}>{t('nav.logout')}</MenuItem>
+                <MenuItem onClick={handleLogout}>Logout</MenuItem>
               </Menu>
             </Box>
           </Toolbar>

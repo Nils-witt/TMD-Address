@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router';
 import {
   Paper,
   Table,
@@ -11,14 +11,13 @@ import {
   TableRow,
   Typography,
 } from '@mui/material';
-import { useTranslation } from 'react-i18next';
 import RowActions from '../../components/RowActions';
 import type { Street } from '../../api/types';
 import { formatCoordinates } from '../../lib/format';
 import { ROUTES } from '../../routes';
 import './StreetsTable.scss';
 
-const ROWS_PER_PAGE_OPTIONS = [25, 50, 100];
+const ROWS_PER_PAGE_OPTIONS = [25, 50, 100] as const;
 
 export default function StreetsTable({
   streets,
@@ -31,10 +30,9 @@ export default function StreetsTable({
   onEdit: (street: Street) => void;
   onDelete: (street: Street) => void;
 }) {
-  const { t } = useTranslation();
   const navigate = useNavigate();
   const [page, setPage] = useState(0);
-  const [rowsPerPage, setRowsPerPage] = useState(ROWS_PER_PAGE_OPTIONS[1]);
+  const [rowsPerPage, setRowsPerPage] = useState<number>(ROWS_PER_PAGE_OPTIONS[1]);
 
   // A narrower filter can leave the current page past the end.
   const lastPage = Math.max(0, Math.ceil(streets.length / rowsPerPage) - 1);
@@ -47,12 +45,12 @@ export default function StreetsTable({
         <Table stickyHeader size="small">
           <TableHead>
             <TableRow>
-              <TableCell>{t('fields.streetName')}</TableCell>
-              <TableCell>{t('fields.district')}</TableCell>
-              <TableCell>{t('fields.city')}</TableCell>
-              <TableCell>{t('fields.country')}</TableCell>
-              <TableCell>{t('fields.coordinates')}</TableCell>
-              <TableCell align="right">{t('common.actions')}</TableCell>
+              <TableCell>Street</TableCell>
+              <TableCell>District</TableCell>
+              <TableCell>City</TableCell>
+              <TableCell>Country</TableCell>
+              <TableCell>Coordinates</TableCell>
+              <TableCell align="right">Actions</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
@@ -84,7 +82,7 @@ export default function StreetsTable({
       </TableContainer>
       {!loading && streets.length === 0 && (
         <Typography variant="body2" color="text.secondary" className="streets-table__empty">
-          {t('streets.empty')}
+          No streets match.
         </Typography>
       )}
       <TablePagination
@@ -93,7 +91,7 @@ export default function StreetsTable({
         page={currentPage}
         rowsPerPage={rowsPerPage}
         rowsPerPageOptions={ROWS_PER_PAGE_OPTIONS}
-        labelRowsPerPage={t('common.rowsPerPage')}
+        labelRowsPerPage="Rows per page"
         onPageChange={(_, next) => setPage(next)}
         onRowsPerPageChange={(e) => {
           setRowsPerPage(Number(e.target.value));

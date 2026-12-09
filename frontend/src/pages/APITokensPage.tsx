@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import type { APIToken, APITokenInput } from '../api/types';
 import ErrorBanner from '../components/ErrorBanner';
 import APITokenDialog from '../features/api-tokens/APITokenDialog';
@@ -11,7 +10,6 @@ import { errorMessage } from '../lib/errors';
 import APITokensTable from './api-tokens-page/APITokensTable';
 
 export default function APITokensPage() {
-  const { t } = useTranslation();
   const api = useApi();
   const confirm = useConfirm();
   const invalidate = useInvalidate();
@@ -35,9 +33,9 @@ export default function APITokensPage() {
 
   const onRevoke = async (token: APIToken) => {
     const ok = await confirm({
-      title: t('apiTokens.revokeTitle'),
-      message: t('apiTokens.revokeMessage', { name: token.name }),
-      confirmLabel: t('apiTokens.revoke'),
+      title: 'Revoke token?',
+      message: `Revoke the token "${token.name}"? Programs using it will lose access immediately.`,
+      confirmLabel: 'Revoke',
       destructive: true,
     });
     if (!ok) return;

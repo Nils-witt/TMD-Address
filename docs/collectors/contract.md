@@ -1,7 +1,7 @@
 # Collector contract, version 1
 
 A **collector** is an executable that fetches addresses (and optionally geo
-objects) from some source and prints them as JSON. address-serv runs it when an
+objects) from some source and prints them as JSON. tmd-address runs it when an
 admin asks, then **syncs** the result into its database. Rows created by a
 collector belong to it: later runs update them, and rows the collector no
 longer returns are deleted.
@@ -18,7 +18,7 @@ JSON Schemas for both outputs live next to this file:
 ## Discovery
 
 - Collectors live in `COLLECTORS_DIR`. By default that's a `collectors` folder
-  next to the address-serv binary. The folder is scanned at startup and when
+  next to the `address` binary. The folder is scanned at startup and when
   an admin presses *Reload*. Subfolders are not scanned.
 - Every regular file that is executable by the app user and whose name doesn't
   start with `.` counts as a collector.
@@ -33,11 +33,11 @@ JSON Schemas for both outputs live next to this file:
 
 Both commands run in a fresh, empty temporary working directory that is
 removed afterwards. stdin is empty. The process does **not** inherit
-address-serv's environment, which holds database credentials. It gets only:
+tmd-address's environment, which holds database credentials. It gets only:
 
 | Variable | Value |
 |---|---|
-| `PATH`, `HOME`, `TMPDIR`, `LANG`, `TZ`, `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY`, `SSL_CERT_FILE`, `SSL_CERT_DIR` | Copied from address-serv when set |
+| `PATH`, `HOME`, `TMPDIR`, `LANG`, `TZ`, `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY`, `SSL_CERT_FILE`, `SSL_CERT_DIR` | Copied from tmd-address when set |
 | `ADDRESS_SERV_CONTRACT_VERSION` | `1` |
 | `ADDRESS_SERV_COLLECTOR_ID` | The collector ID |
 | `ADDRESS_SERV_RUN_ID` | The run's UUID (`collect` only) |
@@ -88,8 +88,8 @@ This prints the collector's metadata to stdout. It must exit with 0 within
 
 A **localized text** is either a plain string, used for every language, or
 an object that maps two-letter language codes to strings, such as
-`{"en": "…", "de": "…"}`. The UI shows the user's language, then `en`, then
-any other.
+`{"en": "…", "de": "…"}`. The UI, which is in English only, shows `en`, else
+any other. Other languages are kept for the clients that read them.
 
 ## `collect`
 
@@ -146,7 +146,7 @@ flush=True)`; Go's `os.Stderr` and `log` are unbuffered).
 ### Addresses
 
 Each entry is one house number. Streets are formed from the entries:
-address-serv groups them by street. A street's coordinates are those of its
+tmd-address groups them by street. A street's coordinates are those of its
 house number that lies closest to the centre of all of them.
 
 | Field | Rules |
@@ -161,7 +161,7 @@ house number that lies closest to the centre of all of them.
 
 The **external IDs** make renames safe. Without them, a street whose name,
 district, city or country changes upstream gets deleted and created again,
-so it gets a new ID in address-serv. With them, the existing row is updated
+so it gets a new ID in tmd-address. With them, the existing row is updated
 in place. A house number that has an ID can also move to another of the
 collector's streets.
 
@@ -178,7 +178,7 @@ If `address` is missing or matches nothing, the object is attached to the
 nearest house number within `COLLECTOR_GEO_MAX_DISTANCE_M` (default 100 m).
 If none is that close, the object is skipped.
 
-### What address-serv does with the output
+### What tmd-address does with the output
 
 - Unknown fields are ignored, so new optional fields can be added without
   raising the contract version.

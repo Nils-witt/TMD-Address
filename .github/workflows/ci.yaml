@@ -30,7 +30,7 @@ jobs:
       - run: go mod verify
       - run: go mod tidy -diff
       - run: go build ./...
-      # The DB tests skip without ADDRESS_SERV_TEST_DSN.
+      # The DB tests skip without TEST_DATABASE_URL.
       - run: go test -race -shuffle=on ./...
 
   lint:
@@ -85,7 +85,7 @@ jobs:
       - run: npm ci
       - run: npm run format:check
       - run: npm run lint
-      - run: npm run test --if-present
+      - run: npm test
       - run: npm run build
 
   claude-md:

@@ -1,5 +1,4 @@
 import { Autocomplete, TextField } from '@mui/material';
-import { useTranslation } from 'react-i18next';
 import { useCities } from '../../hooks/useStreets';
 import './HouseNumbersToolbar.scss';
 
@@ -22,19 +21,18 @@ export default function HouseNumbersToolbar({
   onNumberChange: (number: string) => void;
   onPostcodeChange: (postcode: string) => void;
 }) {
-  const { t } = useTranslation();
   const { data: cities } = useCities();
 
   return (
     <div className="house-numbers-toolbar">
       <TextField
-        label={t('streets.searchLabel')}
+        label="Search street"
         size="small"
         value={streetName}
         onChange={(e) => onStreetNameChange(e.target.value)}
       />
       <TextField
-        label={t('fields.number')}
+        label="Number"
         size="small"
         inputMode="numeric"
         className="house-numbers-toolbar__short"
@@ -42,7 +40,7 @@ export default function HouseNumbersToolbar({
         onChange={(e) => onNumberChange(e.target.value)}
       />
       <TextField
-        label={t('fields.postcode')}
+        label="Postcode"
         size="small"
         className="house-numbers-toolbar__short"
         value={postcode}
@@ -53,7 +51,7 @@ export default function HouseNumbersToolbar({
         value={city || null}
         onChange={(_, value) => onCityChange(value ?? '')}
         className="house-numbers-toolbar__select"
-        renderInput={(params) => <TextField {...params} label={t('fields.city')} size="small" />}
+        renderInput={(params) => <TextField {...params} label="City" size="small" />}
       />
     </div>
   );

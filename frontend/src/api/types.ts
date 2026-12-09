@@ -1,4 +1,4 @@
-// Mirrors the schemas in internal/api/openapi.yaml.
+// Mirrors the schemas in internal/delivery/http/openapi.yaml.
 
 export interface StreetInput {
   city: string;
@@ -92,21 +92,23 @@ export interface GeoObjectFilter {
   externalIdPrefix?: string;
 }
 
+/** POST /api/tokens. The token routes are tmd-kit's, the same in every TMD
+ * service, hence snake_case. */
 export interface APITokenInput {
   name: string;
   /** RFC 3339; null for a token that never expires. */
-  expiresAt: string | null;
+  expires_at: string | null;
 }
 
 export interface APIToken {
   id: string;
   name: string;
-  /** The first characters of the secret, to tell tokens apart. */
-  prefix: string;
-  createdAt: string;
-  expiresAt: string | null;
+  /** The token's prefix and last characters, to tell tokens apart. */
+  hint: string;
+  created_at: string;
+  expires_at: string | null;
   /** Approximate: recorded at most once a minute. */
-  lastUsedAt: string | null;
+  last_used_at: string | null;
 }
 
 /** POST /api/tokens: the only response that carries the secret. */
@@ -229,8 +231,6 @@ export interface UIConfig {
   };
   version: string;
   commit: string;
-  /** Git branch of the build; empty when unknown. */
-  branch: string;
 }
 
 /** Which rows an export or import covers: manual rows, the rows of the named

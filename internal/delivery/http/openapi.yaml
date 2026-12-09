@@ -1,0 +1,3115 @@
+openapi: 3.0.3
+info:
+  title: TMD address server API
+  description: >-
+    API for managing Street, HouseNumber and GeoObject entities. Every endpoint requires
+    a bearer token except the API docs (/docs) and the web UI configuration
+    (/ui-config).
+  version: 1.0.0
+
+servers:
+  - url: http://localhost:8080
+
+security:
+  - bearerAuth: []
+
+tags:
+  - name: health
+  - name: streets
+  - name: house-numbers
+  - name: geo-objects
+  - name: geocoding
+  - name: suggest
+    description: >-
+      What an address form suggests while it is typed into, ranked and
+      bounded for that, one request per field. Read-only tokens may call
+      them.
+  - name: bulk
+  - name: transfer
+    description: >-
+      Export streets, house numbers and geo objects as one JSON document, and
+      import such a document into this or another instance. Both can be
+      limited to manual rows, to the rows of some collectors, or both.
+  - name: api-tokens
+  - name: collectors
+  - name: ui
+  - name: docs
+
+paths:
+  /health:
+    get:
+      summary: Liveness check
+      description: The process is up and serving HTTP. No dependency is checked (tmd-kit).
+      operationId: getHealth
+      tags: [health]
+      security: []
+      responses:
+        "200":
+          description: Server is up
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+
+  /ready:
+    get:
+      summary: Readiness check
+      description: >-
+        Whether this instance should get requests: its database answers. A
+        stopping instance answers 503 (tmd-kit).
+      operationId: getReady
+      tags: [health]
+      security: []
+      responses:
+        "200":
+          description: The instance is ready
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Ready"
+        "503":
+          description: The instance is shutting down or its database is unreachable
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+
+  /api/status:
+    get:
+      summary: Build and instance
+      description: The build of the running binary and the instance answering, as every TMD service reports it (tmd-kit).
+      operationId: getStatus
+      tags: [health]
+      security: []
+      responses:
+        "200":
+          description: Build information and the instance
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Status"
+
+  /api/version:
+    get:
+      summary: Build information
+      description: |
+        Version, git commit and build metadata of the running server, in the
+        same shape as the api's GET /api/version. Public (no token required).
+      operationId: getVersion
+      tags: [health]
+      security: []
+      responses:
+        "200":
+          description: Build information of the running binary.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Version"
+
+  /auth/backchannel-logout:
+    post:
+      summary: OpenID Connect back-channel logout
+      description: |
+        Called by the OpenID provider (register it as the client's
+        back-channel logout URL) when a user's session there ends, as OpenID
+        Connect Back-Channel Logout 1.0 describes. The logout token, signed
+        by OIDC_ISSUER's provider for OIDC_LOGOUT_AUDIENCE (default
+        OIDC_CLIENT_ID), is the only authentication.
+
+        OIDC tokens of the user issued before the logout are then refused
+        with 401, by `sub`; a logout naming a provider session (`sid`) only
+        that session's tokens and tokens without a `sid`. Open
+        /api/collector-events streams close with 4001 at their next ping.
+        With AMQP_URL the logout is also published to the other services
+        (the API, the tile server) over RabbitMQ, and the logouts they
+        receive apply here the same way, including to tokens of
+        OIDC_READONLY_ISSUERS.
+      operationId: backchannelLogout
+      tags: [health]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [logout_token]
+              properties:
+                logout_token:
+                  type: string
+                  description: The provider's logout token (a JWT).
+      responses:
+        "200":
+          description: The logout was applied.
+        "400":
+          description: >-
+            The logout token is missing or invalid (`invalid_request`), or the
+            logout could not be applied (`server_error`).
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [error]
+                properties:
+                  error:
+                    type: string
+                    enum: [invalid_request, server_error]
+                  error_description:
+                    type: string
+
+  /docs:
+    get:
+      summary: API documentation (Swagger UI)
+      description: Public (no token required).
+      operationId: getDocs
+      tags: [docs]
+      security: []
+      responses:
+        "200":
+          description: Swagger UI page rendering this spec
+          content:
+            text/html:
+              schema:
+                type: string
+
+  /docs/openapi.yaml:
+    get:
+      summary: OpenAPI specification
+      description: Public (no token required).
+      operationId: getOpenAPISpec
+      tags: [docs]
+      security: []
+      responses:
+        "200":
+          description: This OpenAPI document
+          content:
+            application/yaml:
+              schema:
+                type: string
+
+  /ui-config:
+    get:
+      summary: Web UI configuration
+      description: >-
+        Public (no token required). Tells the web UI served at /ui/ which
+        OpenID Connect client to sign in with, and which build it talks to.
+      operationId: getUIConfig
+      tags: [ui]
+      security: []
+      responses:
+        "200":
+          description: The UI configuration
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UIConfig"
+
+  /api/streets:
+    get:
+      summary: List streets
+      description: Optionally filter by city, district, country and/or name. city, district and country match exactly (case-insensitive); name matches as a substring (case-insensitive).
+      operationId: listStreets
+      tags: [streets]
+      parameters:
+        - name: city
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Filter streets with this exact city (case-insensitive)
+        - name: district
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Filter streets with this exact district (case-insensitive)
+        - name: country
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Filter streets with this exact country (case-insensitive)
+        - name: name
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Filter streets whose name contains this substring (case-insensitive)
+      responses:
+        "200":
+          description: A list of streets
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Street"
+        "401":
+          description: Missing or invalid bearer token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    post:
+      summary: Create a street
+      operationId: createStreet
+      tags: [streets]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StreetInput"
+      responses:
+        "201":
+          description: The created street
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Street"
+        "400":
+          description: Invalid request body
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Missing or invalid bearer token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: A street with this name, district, city and country already exists
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /api/cities:
+    get:
+      summary: List distinct cities
+      description: Optionally filter by name (substring, case-insensitive).
+      operationId: listCities
+      tags: [streets]
+      parameters:
+        - name: name
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Filter cities whose name contains this substring (case-insensitive)
+      responses:
+        "200":
+          description: A list of distinct city names
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+                example: [Bonn, Berlin]
+        "401":
+          description: Missing or invalid bearer token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /api/districts:
+    get:
+      summary: List distinct districts
+      description: Optionally filter by name (substring, case-insensitive) and/or city (exact, case-insensitive).
+      operationId: listDistricts
+      tags: [streets]
+      parameters:
+        - name: name
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Filter districts whose name contains this substring (case-insensitive)
+        - name: city
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Filter districts belonging to this exact city (case-insensitive)
+      responses:
+        "200":
+          description: A list of distinct districts
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/District"
+        "401":
+          description: Missing or invalid bearer token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /api/streets/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+        description: Street ID
+
+    get:
+      summary: Get a street by ID
+      operationId: getStreet
+      tags: [streets]
+      responses:
+        "200":
+          description: The requested street
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Street"
+        "400":
+          description: Invalid ID
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Missing or invalid bearer token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Street not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+    put:
+      summary: Update a street
+      operationId: updateStreet
+      tags: [streets]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StreetInput"
+      responses:
+        "200":
+          description: The updated street
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Street"
+        "400":
+          description: Invalid ID or request body
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Missing or invalid bearer token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Street not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: A street with this name, district, city and country already exists, or a collector owns the street
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+    delete:
+      summary: Delete a street
+      operationId: deleteStreet
+      tags: [streets]
+      responses:
+        "204":
+          description: Street deleted
+        "400":
+          description: Invalid ID
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Missing or invalid bearer token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Street not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Refused because a collector owns the street, or rows of a collector are on it
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /api/bulk:
+    post:
+      summary: Bulk create streets and house numbers
+      description: >-
+        Creates one or more streets together with their house numbers in a single
+        request. The whole batch is applied atomically: if any street or house
+        number fails to create (e.g. a duplicate street, or a validation error),
+        nothing in the request is persisted. A street's house numbers must be
+        unique by number and addition.
+      operationId: bulkCreate
+      tags: [bulk]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              minItems: 1
+              items:
+                $ref: "#/components/schemas/BulkStreetInput"
+      responses:
+        "201":
+          description: The created streets and house numbers
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/BulkResult"
+        "400":
+          description: Invalid request body
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Missing or invalid bearer token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: A street with this name, district, city and country already exists
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /api/export:
+    get:
+      summary: Export streets, house numbers and geo objects
+      description: >-
+        Returns the selected rows as an ExportDocument, sent as an attachment.
+        Without manual or collector, every row is exported. A row that a
+        selected row needs is exported too, even if not selected: the street
+        of a selected house number or geo object, and the house number a
+        selected geo object is at. Each row's collectorId says who owned it.
+      operationId: exportData
+      tags: [transfer]
+      parameters:
+        - $ref: "#/components/parameters/TransferManual"
+        - $ref: "#/components/parameters/TransferCollector"
+      responses:
+        "200":
+          description: The export document
+          headers:
+            Content-Disposition:
+              schema:
+                type: string
+              example: attachment; filename="address-serv-export-20261122-101500.json"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExportDocument"
+        "400":
+          description: Invalid query parameters
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /api/import:
+    post:
+      summary: Import an export document
+      description: >-
+        Writes the rows of an ExportDocument that manual and collector select
+        (as for the export; without them, every row) in one transaction:
+        either all of them are written, or none is.
+
+
+        Rows are matched to stored ones by their keys: streets by name,
+        district, city and country; house numbers by number and addition on
+        their street; geo objects by externalId if they have one, else by
+        group and name. Unmatched rows are created as manual rows, whoever
+        owned them in the document. A matched row that differs is left as it
+        is in mode `skip` and overwritten in mode `update`, unless a
+        collector owns it: those are never changed.
+      operationId: importData
+      tags: [transfer]
+      parameters:
+        - $ref: "#/components/parameters/TransferManual"
+        - $ref: "#/components/parameters/TransferCollector"
+        - name: mode
+          in: query
+          schema:
+            type: string
+            enum: [skip, update]
+            default: skip
+          description: What to do with stored manual rows that differ from the document
+        - name: dryRun
+          in: query
+          schema:
+            type: boolean
+            default: false
+          description: Report what the import would do without keeping any change
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExportDocument"
+      responses:
+        "200":
+          description: What the import did, or would do in a dry run
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImportResult"
+        "400":
+          description: Invalid query parameters or document
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          description: >-
+            A geo object of the document collides with a stored one it wasn't
+            matched to, by name in its group or by externalId, or two geo
+            objects of the document match the same stored one
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: The document is larger than 128 MiB
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /api/house-numbers:
+    get:
+      summary: List house numbers
+      description: >-
+        Optionally filter by street, number, postcode, street name, city,
+        district and/or country. Filters combine with AND. postcode matches
+        as a prefix and street as a substring; city, district and country
+        match exactly. All text filters are case-insensitive.
+      operationId: listHouseNumbers
+      tags: [house-numbers]
+      parameters:
+        - name: streetId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+          description: Filter house numbers belonging to this street
+        - name: number
+          in: query
+          required: false
+          schema:
+            type: integer
+          description: Filter house numbers with this exact number
+        - name: postcode
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Filter house numbers whose postcode starts with this prefix (case-insensitive)
+        - name: street
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Filter house numbers whose street name contains this substring (case-insensitive)
+        - name: city
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Filter house numbers on streets in this exact city (case-insensitive)
+        - name: district
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Filter house numbers on streets in this exact district (case-insensitive)
+        - name: country
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Filter house numbers on streets in this exact country (case-insensitive)
+      responses:
+        "200":
+          description: A list of house numbers
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/HouseNumber"
+        "400":
+          description: Invalid streetId or number query parameter
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Missing or invalid bearer token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    post:
+      summary: Create a house number
+      operationId: createHouseNumber
+      tags: [house-numbers]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HouseNumberInput"
+      responses:
+        "201":
+          description: The created house number
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HouseNumber"
+        "400":
+          description: Invalid request body, or streetId does not reference an existing street
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Missing or invalid bearer token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: The street already has a house number with this number and addition
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /api/house-numbers/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+        description: HouseNumber ID
+
+    get:
+      summary: Get a house number by ID
+      operationId: getHouseNumber
+      tags: [house-numbers]
+      responses:
+        "200":
+          description: The requested house number
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HouseNumber"
+        "400":
+          description: Invalid ID
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Missing or invalid bearer token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: House number not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+    put:
+      summary: Update a house number
+      operationId: updateHouseNumber
+      tags: [house-numbers]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HouseNumberInput"
+      responses:
+        "200":
+          description: The updated house number
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HouseNumber"
+        "400":
+          description: Invalid ID or request body, or streetId does not reference an existing street
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Missing or invalid bearer token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: House number not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: The street already has a house number with this number and addition, or a collector owns the house number
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+    delete:
+      summary: Delete a house number
+      operationId: deleteHouseNumber
+      tags: [house-numbers]
+      responses:
+        "204":
+          description: House number deleted
+        "400":
+          description: Invalid ID
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Missing or invalid bearer token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: House number not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Refused because a collector owns the house number, or geo objects of a collector point to it
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /api/geo-objects:
+    get:
+      summary: List geo objects
+      description: >-
+        Optionally filter by name, group, street and/or house number. Filters
+        combine with AND. name matches as a substring and group exactly, both
+        case-insensitively.
+      operationId: listGeoObjects
+      tags: [geo-objects]
+      parameters:
+        - name: name
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Filter geo objects whose name contains this substring (case-insensitive)
+        - name: group
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Filter geo objects in this exact group (case-insensitive)
+        - name: streetId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+          description: Filter geo objects on this street
+        - name: houseNumberId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+          description: Filter geo objects at this house number
+        - name: externalId
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Filter the geo object with this exact external ID (case-sensitive)
+        - name: externalIdPrefix
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Filter geo objects whose external ID starts with this prefix (case-sensitive)
+      responses:
+        "200":
+          description: A list of geo objects
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/GeoObject"
+        "400":
+          description: Invalid streetId or houseNumberId query parameter
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Missing or invalid bearer token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    post:
+      summary: Create a geo object
+      operationId: createGeoObject
+      tags: [geo-objects]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GeoObjectInput"
+      responses:
+        "201":
+          description: The created geo object
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GeoObject"
+        "409":
+          description: name is already used by another geo object in the same group, or externalId is already used by another geo object
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "400":
+          description: Invalid request body, or streetId does not reference an existing street, houseNumberId does not reference an existing house number, or the house number is not on that street
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Missing or invalid bearer token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /api/geo-objects/bulk-delete:
+    post:
+      summary: Delete many geo objects
+      description: >-
+        Deletes every geo object named by ID or by external ID in a single
+        statement. Names that match no geo object are skipped, so the request
+        can be repeated safely. At most 10000 IDs and external IDs together.
+      operationId: bulkDeleteGeoObjects
+      tags: [geo-objects]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GeoObjectRefs"
+      responses:
+        "200":
+          description: How many geo objects were deleted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BulkDeleteResult"
+        "400":
+          description: Invalid request body, no IDs given, or too many IDs
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Missing or invalid bearer token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Refused because a collector owns some of the geo objects; nothing is deleted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /api/geo-objects/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+        description: GeoObject ID
+
+    get:
+      summary: Get a geo object by ID
+      operationId: getGeoObject
+      tags: [geo-objects]
+      responses:
+        "200":
+          description: The requested geo object
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GeoObject"
+        "400":
+          description: Invalid ID
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Missing or invalid bearer token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Geo object not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+    put:
+      summary: Update a geo object
+      description: Replaces the geo object. An omitted externalId keeps the stored one.
+      operationId: updateGeoObject
+      tags: [geo-objects]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GeoObjectInput"
+      responses:
+        "200":
+          description: The updated geo object
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GeoObject"
+        "409":
+          description: name is already used by another geo object in the same group, or externalId is already used by another geo object, or a collector owns the geo object
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "400":
+          description: Invalid ID or request body, or streetId does not reference an existing street, houseNumberId does not reference an existing house number, or the house number is not on that street
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Missing or invalid bearer token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Geo object not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+    delete:
+      summary: Delete a geo object
+      operationId: deleteGeoObject
+      tags: [geo-objects]
+      responses:
+        "204":
+          description: Geo object deleted
+        "400":
+          description: Invalid ID
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Missing or invalid bearer token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Geo object not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Refused because a collector owns the geo object
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /api/geo-objects/by-external-id/{externalId}:
+    parameters:
+      - name: externalId
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 255
+        description: The geo object's external ID, set by the system that syncs it
+
+    put:
+      summary: Create or replace a geo object by external ID
+      description: >-
+        Creates the geo object with this external ID, or replaces it if it
+        exists, keeping its ID. The path value overrides any externalId in the
+        body. Meant for systems such as tileserve-go that keep their objects in
+        sync.
+      operationId: upsertGeoObjectByExternalId
+      tags: [geo-objects]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GeoObjectInput"
+      responses:
+        "200":
+          description: The replaced geo object
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GeoObject"
+        "201":
+          description: The created geo object
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GeoObject"
+        "409":
+          description: name is already used by another geo object in the same group, or a collector owns the geo object
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "400":
+          description: Invalid external ID or request body, or invalid street or house number reference
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Missing or invalid bearer token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+    delete:
+      summary: Delete a geo object by external ID
+      operationId: deleteGeoObjectByExternalId
+      tags: [geo-objects]
+      responses:
+        "204":
+          description: Geo object deleted
+        "400":
+          description: Invalid external ID
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Missing or invalid bearer token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Geo object not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Refused because a collector owns the geo object
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /api/addresses/search:
+    get:
+      summary: Search addresses
+      description: >-
+        Free-text address search for autocompletion. A trailing number in q is
+        matched as a house number prefix ("Hauptstraße 1" finds 1, 10, 12, ...);
+        the rest matches street names as a case-insensitive substring. Each
+        result is a street with one of its house numbers, or the street alone
+        if it has none.
+      operationId: searchAddresses
+      tags: [streets]
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema:
+            type: string
+          description: Street name, optionally followed by a house number; the street part needs at least 2 characters
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 10
+      responses:
+        "200":
+          description: Matching addresses, ordered by street name, city, district and house number
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AddressMatch"
+        "400":
+          description: q too short or limit out of range
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Missing or invalid bearer token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /api/reverse:
+    get:
+      summary: Reverse geocode a coordinate
+      description: >-
+        Returns the house numbers and the geo objects nearest to the given
+        coordinate as two lists, each nearest first and ranked by its own
+        great-circle distance in meters. A geo object's distance is measured
+        to its own coordinates, not its street's or house number's. By default
+        only the nearest of each is returned; set limit to get the n nearest
+        of each. Both lists are always present, empty if nothing is stored.
+      operationId: reverseGeocode
+      tags: [geocoding]
+      parameters:
+        - name: lat
+          in: query
+          required: true
+          schema:
+            type: number
+            format: double
+            minimum: -90
+            maximum: 90
+          example: 50.7341
+          description: Latitude of the query point
+        - name: lon
+          in: query
+          required: true
+          schema:
+            type: number
+            format: double
+            minimum: -180
+            maximum: 180
+          example: 7.0982
+          description: Longitude of the query point
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 1
+          description: Number of nearest house numbers, and of nearest geo objects, to return
+      responses:
+        "200":
+          description: The nearest house numbers and geo objects, each nearest first
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReverseGeocodeResult"
+        "400":
+          description: Missing or invalid lat, lon or limit
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Missing or invalid bearer token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /api/suggest/streets:
+    get:
+      summary: Suggest streets
+      description: >-
+        The streets whose name contains `name`, at most 25. Those whose name starts with the typed text come first, then by name, case-insensitively. The typed text matches literally (% and _ are no wildcards). Empty while `name` is shorter than 2 characters.
+      operationId: suggestStreets
+      tags: [suggest]
+      parameters:
+        - name: name
+          in: query
+          required: false
+          schema:
+            type: string
+          description: The text typed into the street field
+        - name: city
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Only on streets in this city (in full, ignoring case)
+        - name: district
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Only on streets in this district (in full, ignoring case)
+      responses:
+        "200":
+          description: The suggestions, best first; an empty array if none
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/StreetSuggestion"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/suggest/house-numbers:
+    get:
+      summary: Suggest the house numbers of a street
+      description: >-
+        The house numbers of the streets named `street` exactly (ignoring case), in numeric order and each number once, at most 500. A name can be a street in several districts or cities: the numbers of the first 5 are merged. Empty without `street`.
+      operationId: suggestHouseNumbers
+      tags: [suggest]
+      parameters:
+        - name: street
+          in: query
+          required: false
+          schema:
+            type: string
+          description: The street filled in
+        - name: city
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Only on streets in this city (in full, ignoring case)
+        - name: district
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Only on streets in this district (in full, ignoring case)
+      responses:
+        "200":
+          description: The suggestions, best first; an empty array if none
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/HouseNumberSuggestion"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/suggest/cities:
+    get:
+      summary: Suggest cities
+      description: >-
+        The cities whose name contains `name`, every city while it is empty, at most 25. Those whose name starts with the typed text come first, then by name, case-insensitively. The typed text matches literally (% and _ are no wildcards).
+      operationId: suggestCities
+      tags: [suggest]
+      parameters:
+        - name: name
+          in: query
+          required: false
+          schema:
+            type: string
+          description: The text typed into the city field
+      responses:
+        "200":
+          description: The suggestions, best first; an empty array if none
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/suggest/districts:
+    get:
+      summary: Suggest districts
+      description: >-
+        The districts whose name contains `name`, at most 25. Those whose name starts with the typed text come first, then by name, case-insensitively. The typed text matches literally (% and _ are no wildcards).
+      operationId: suggestDistricts
+      tags: [suggest]
+      parameters:
+        - name: name
+          in: query
+          required: false
+          schema:
+            type: string
+          description: The text typed into the district field
+        - name: city
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Only districts of this city (in full, ignoring case)
+      responses:
+        "200":
+          description: The suggestions, best first; an empty array if none
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/District"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/suggest/geo-objects:
+    get:
+      summary: Suggest geo objects with their address
+      description: >-
+        The geo objects whose name contains `name`, each with its street and house number, at most 25. Those whose name starts with the typed text come first, then by name, case-insensitively. The typed text matches literally (% and _ are no wildcards). Empty while `name` is shorter than 2 characters.
+      operationId: suggestGeoObjects
+      tags: [suggest]
+      parameters:
+        - name: name
+          in: query
+          required: false
+          schema:
+            type: string
+          description: The text typed into the object field
+        - name: city
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Only on streets in this city (in full, ignoring case)
+        - name: district
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Only on streets in this district (in full, ignoring case)
+      responses:
+        "200":
+          description: The suggestions, best first; an empty array if none
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/GeoObjectSuggestion"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/suggest/reverse:
+    get:
+      summary: Suggest the places near a coordinate
+      description: >-
+        Like /api/reverse, the house numbers and the geo objects nearest to
+        the coordinate, each nearest first, but with their addresses
+        flattened like the other suggestions. limit is at most 20.
+      operationId: suggestReverse
+      tags: [suggest]
+      parameters:
+        - name: lat
+          in: query
+          required: true
+          schema:
+            type: number
+            format: double
+            minimum: -90
+            maximum: 90
+        - name: lon
+          in: query
+          required: true
+          schema:
+            type: number
+            format: double
+            minimum: -180
+            maximum: 180
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 20
+            default: 1
+          description: Number of nearest house numbers, and of nearest geo objects, to return
+      responses:
+        "200":
+          description: The nearest addresses and geo objects, each nearest first
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuggestReverseResult"
+        "400":
+          description: Missing or invalid lat, lon or limit
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/tokens:
+    get:
+      summary: List your API tokens
+      description: >-
+        The caller's own active (not revoked, not expired) API tokens, newest
+        first, without the tokens themselves. Like every token route
+        (tmd-kit's, the same in every TMD service), it needs a sign-in with
+        the OpenID provider: an API token or a read-only issuer's access
+        token is refused with 403, so a leaked token can't mint more.
+      operationId: listAPITokens
+      tags: [api-tokens]
+      responses:
+        "200":
+          description: The user's API tokens
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/APITokenList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/KitProblem"
+    post:
+      summary: Create an API token
+      description: >-
+        Issues the caller a token (`tmd_address_api_…`) that authenticates as
+        them. The response is the only time the token is shown; the server
+        keeps just its hash.
+      operationId: createAPIToken
+      tags: [api-tokens]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/APITokenInput"
+      responses:
+        "201":
+          description: The created token, including the token itself
+          headers:
+            Location:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreatedAPIToken"
+        "400":
+          $ref: "#/components/responses/KitProblem"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/KitProblem"
+
+  /api/tokens/{id}:
+    parameters:
+      - $ref: "#/components/parameters/TokenID"
+    delete:
+      summary: Revoke one of your API tokens
+      description: It stops working at once.
+      operationId: deleteAPIToken
+      tags: [api-tokens]
+      responses:
+        "204":
+          description: Token revoked
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/KitProblem"
+        "404":
+          $ref: "#/components/responses/KitProblem"
+
+  /api/service-accounts/{name}/tokens:
+    parameters:
+      - $ref: "#/components/parameters/ServiceAccountName"
+    get:
+      summary: List a service account's API tokens
+      description: >-
+        For members of the admin group (ADMIN_GROUP, from the access
+        token's OIDC_GROUPS_CLAIM) only. A service account
+        (`service:<name>`) is another service or script; its tokens can do
+        what a user's can. The tokens service discovery hands out are listed
+        here too, named `auto:<instance>`.
+      operationId: listServiceAccountTokens
+      tags: [api-tokens]
+      responses:
+        "200":
+          description: The service account's API tokens
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/APITokenList"
+        "400":
+          $ref: "#/components/responses/KitProblem"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/KitProblem"
+    post:
+      summary: Create an API token for a service account
+      description: For members of the admin group only. The token is shown only in this response.
+      operationId: createServiceAccountToken
+      tags: [api-tokens]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/APITokenInput"
+      responses:
+        "201":
+          description: The created token, including the token itself
+          headers:
+            Location:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreatedAPIToken"
+        "400":
+          $ref: "#/components/responses/KitProblem"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/KitProblem"
+
+  /api/service-accounts/{name}/tokens/{id}:
+    parameters:
+      - $ref: "#/components/parameters/ServiceAccountName"
+      - $ref: "#/components/parameters/TokenID"
+    delete:
+      summary: Revoke a service account's API token
+      description: For members of the admin group only. It stops working at once.
+      operationId: deleteServiceAccountToken
+      tags: [api-tokens]
+      responses:
+        "204":
+          description: Token revoked
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/KitProblem"
+        "404":
+          $ref: "#/components/responses/KitProblem"
+
+  /api/collectors:
+    get:
+      summary: List collectors
+      description: >-
+        Lists every collector found in the collectors folder, including missing
+        and invalid ones, each with its last run. Requires membership in
+        the group ADMIN_GROUP names, as listed in the OIDC token's
+        OIDC_GROUPS_CLAIM; API tokens are rejected.
+      operationId: listCollectors
+      tags: [collectors]
+      responses:
+        "200":
+          description: The collectors, ordered by ID
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Collector"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CollectorForbidden"
+
+  /api/collectors/reload:
+    post:
+      summary: Rescan the collectors folder
+      description: >-
+        Rescans the collectors folder and runs `describe` on each executable.
+        Collectors that are no longer there are marked missing; their settings
+        and rows are kept.
+      operationId: reloadCollectors
+      tags: [collectors]
+      responses:
+        "200":
+          description: Every known collector after the scan
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Collector"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CollectorForbidden"
+
+  /api/collectors/{id}:
+    parameters:
+      - $ref: "#/components/parameters/CollectorID"
+    get:
+      summary: Get a collector
+      operationId: getCollector
+      tags: [collectors]
+      responses:
+        "200":
+          description: The collector
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Collector"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CollectorForbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      summary: Delete a missing or invalid collector
+      description: >-
+        Deletes the collector and its runs. Its rows become manual ones, unless
+        deleteData is set: then they are deleted, except rows that others
+        depend on, which become manual.
+      operationId: deleteCollector
+      tags: [collectors]
+      parameters:
+        - name: deleteData
+          in: query
+          schema:
+            type: boolean
+            default: false
+      responses:
+        "204":
+          description: Collector deleted
+        "400":
+          description: Invalid deleteData
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CollectorForbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: The collector is still available (status ok), or it is running
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /api/collectors/{id}/settings:
+    parameters:
+      - $ref: "#/components/parameters/CollectorID"
+    put:
+      summary: Replace a collector's settings
+      description: >-
+        Replaces the settings with the given object, keyed by setting key and
+        validated against the collector's settings schema. Absent settings are
+        unset, except secrets, which keep their value; null unsets a secret.
+      operationId: updateCollectorSettings
+      tags: [collectors]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+            example:
+              source_url: https://example.com/addresses.json
+              api_key: s3cret
+      responses:
+        "200":
+          description: The collector with its new settings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Collector"
+        "400":
+          description: The body is not an object, or a setting is unknown or has the wrong type
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CollectorForbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/collectors/{id}/schedule:
+    parameters:
+      - $ref: "#/components/parameters/CollectorID"
+    put:
+      summary: Set or remove a collector's schedule
+      description: >-
+        Sets the cron expression that starts runs of the collector, or removes
+        it when empty. It takes the five standard fields (minute, hour, day of
+        month, month, day of week), descriptors such as `@daily`, `@hourly` and
+        `@every 6h` (at least `@every 1m`), and an optional
+        `CRON_TZ=<IANA zone>` prefix; without one, times are in the server's
+        time zone (`TZ`). Runs are due from the time the schedule is set. A due
+        run starts within about 15 seconds, on one instance only; if no
+        instance was up at the time, it starts once when one is. A due run is
+        skipped, not retried, while the collector is still running, is missing
+        or invalid, or lacks required settings. Scheduled runs have
+        `triggeredBy` set to `schedule`.
+      operationId: updateCollectorSchedule
+      tags: [collectors]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [schedule]
+              properties:
+                schedule:
+                  type: string
+                  description: A cron expression, or empty to remove the schedule
+            examples:
+              nightly:
+                summary: Every night at 03:00 Berlin time
+                value: { schedule: "CRON_TZ=Europe/Berlin 0 3 * * *" }
+              remove:
+                summary: Remove the schedule
+                value: { schedule: "" }
+      responses:
+        "200":
+          description: The collector with its new schedule
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Collector"
+        "400":
+          description: The body has no schedule, or the schedule doesn't parse
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CollectorForbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/collectors/{id}/runs:
+    parameters:
+      - $ref: "#/components/parameters/CollectorID"
+    get:
+      summary: List a collector's runs
+      description: Lists the runs, newest first, without their issues and logs.
+      operationId: listCollectorRuns
+      tags: [collectors]
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        "200":
+          description: The runs
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/CollectorRun"
+        "400":
+          description: Invalid limit or offset
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CollectorForbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    post:
+      summary: Start a run
+      description: >-
+        Starts the collector in the background and returns the running run.
+        Poll the run to follow it.
+      operationId: startCollectorRun
+      tags: [collectors]
+      responses:
+        "202":
+          description: The started run
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CollectorRun"
+        "400":
+          description: Required settings have no value
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CollectorForbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: The collector is missing or invalid, or already running
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /api/collector-runs/{runId}:
+    parameters:
+      - $ref: "#/components/parameters/RunID"
+    get:
+      summary: Get a run
+      description: >-
+        Returns the run with its issues and log. The log of a running run is
+        the output so far; poll to follow it.
+      operationId: getCollectorRun
+      tags: [collectors]
+      responses:
+        "200":
+          description: The run
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CollectorRun"
+        "400":
+          description: Invalid run ID
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CollectorForbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/collector-runs/{runId}/cancel:
+    parameters:
+      - $ref: "#/components/parameters/RunID"
+    post:
+      summary: Cancel a run
+      description: >-
+        Kills the collector process, or rolls back its sync. The run ends as
+        cancelled and nothing is applied.
+      operationId: cancelCollectorRun
+      tags: [collectors]
+      responses:
+        "202":
+          description: Cancellation requested
+        "400":
+          description: Invalid run ID
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CollectorForbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: The run is not running
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /api/collector-events:
+    get:
+      summary: Follow runs live (WebSocket)
+      description: >-
+        Upgrades to a WebSocket on which the server sends a JSON
+        `CollectorRunEvent` text message whenever a run starts, changes
+        phase, saves more of its log, or ends. Runs come without their issues
+        and log; fetch /api/collector-runs/{runId} for those. The client sends
+        nothing. Updates are not replayed, so reload the runs on every
+        (re)connect.
+
+
+        Browsers can't set headers on a WebSocket, so the token may instead
+        be offered as the subprotocol `bearer.<token>`. The client must also
+        offer `address-serv.v1`, which the server picks; for example
+        `new WebSocket(url, ["address-serv.v1", "bearer." + token])`.
+
+
+        The server closes the connection with code 4001 when the token it was
+        opened with expires, and with 1013 (try again later) when the client
+        falls behind; reconnect in both cases.
+      operationId: collectorEvents
+      tags: [collectors]
+      parameters:
+        - name: Sec-WebSocket-Protocol
+          in: header
+          required: true
+          description: "`address-serv.v1`, and `bearer.<token>` unless an Authorization header is sent."
+          schema:
+            type: string
+          example: address-serv.v1, bearer.eyJhbGciOi...
+      responses:
+        "101":
+          description: >-
+            Switching to the WebSocket. Each message is a
+            `CollectorRunEvent`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CollectorRunEvent"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CollectorForbidden"
+        "426":
+          description: Not a WebSocket handshake
+
+components:
+  parameters:
+    TokenID:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    ServiceAccountName:
+      name: name
+      in: path
+      required: true
+      description: The service account, without `service:`.
+      schema:
+        type: string
+        pattern: "^[a-z][a-z0-9-]{0,62}$"
+    CollectorID:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+      description: Collector ID, its filename up to the first dot
+      example: bonn
+    TransferManual:
+      name: manual
+      in: query
+      schema:
+        type: boolean
+      description: Select manual rows, those no collector owns
+    TransferCollector:
+      name: collector
+      in: query
+      style: form
+      explode: true
+      schema:
+        type: array
+        items:
+          type: string
+      description: Select the rows of this collector; repeat for several
+      example: [bonn]
+    RunID:
+      name: runId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+
+  responses:
+    KitProblem:
+      description: >-
+        Refused by tmd-kit's token routes: 400 for an invalid request, 403
+        without a sign-in with the OpenID provider (or, on the service
+        account routes, outside the admin group), 404 for a token that isn't
+        the owner's
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    Unauthorized:
+      description: Missing or invalid bearer token
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    CollectorForbidden:
+      description: >-
+        Collector management is disabled, the request used an API token, or
+        the user isn't in the admin group
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    NotFound:
+      description: Not found
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: >-
+        Send as `Authorization: Bearer <token>`. The token is either a JWT
+        issued by the configured OpenID Connect provider, checked against the
+        provider's JWKS, issuer and audience, or an API token
+        (`tmd_address_api_…`) created at /api/tokens. The `asv_` tokens of
+        before tmd-kit no longer work.
+
+        A JWT issued by one of OIDC_READONLY_ISSUERS, whatever its
+        audience, is read-only: it may only GET the address lookups
+        (/api/streets, /api/house-numbers, /api/cities, /api/districts,
+        /api/geo-objects, /api/reverse, /api/addresses/search, /api/suggest
+        and the routes below them); anything else answers 403. So is a
+        request without a token from one of TRUSTED_PROXIES that names its
+        client in PROXY_AUTH_HEADER, such as a proxy terminating mTLS.
+
+  schemas:
+    District:
+      type: object
+      required: [name, city]
+      properties:
+        name:
+          type: string
+          example: Mitte
+        city:
+          type: string
+          example: Berlin
+
+    StreetInput:
+      type: object
+      required: [city, district, name, country, latitude, longitude]
+      properties:
+        city:
+          type: string
+          example: Berlin
+        district:
+          type: string
+          example: Mitte
+        name:
+          type: string
+          example: Alexanderplatz
+        country:
+          type: string
+          example: Germany
+        latitude:
+          type: number
+          format: double
+          minimum: -90
+          maximum: 90
+          example: 52.5219
+        longitude:
+          type: number
+          format: double
+          minimum: -180
+          maximum: 180
+          example: 13.4132
+
+    Street:
+      allOf:
+        - type: object
+          required: [id]
+          properties:
+            id:
+              type: string
+              format: uuid
+              example: db94a625-aa11-4c37-b9ff-9706e792e7dd
+            collectorId:
+              type: string
+              readOnly: true
+              description: >-
+                The collector that owns this row, if any. Rows owned by a
+                collector are changed only by its runs.
+              example: bonn
+            externalId:
+              type: string
+              readOnly: true
+              description: The row's stable ID in its collector's source, if any. Only collectors set it.
+              example: bonn-0815
+        - $ref: "#/components/schemas/StreetInput"
+
+    HouseNumberInput:
+      type: object
+      required: [streetId, number, postcode, latitude, longitude]
+      properties:
+        streetId:
+          type: string
+          format: uuid
+          description: ID of the referenced Street entity
+          example: db94a625-aa11-4c37-b9ff-9706e792e7dd
+        number:
+          type: integer
+          minimum: 1
+          example: 12
+        numberAddition:
+          type: string
+          nullable: true
+          description: Optional suffix, e.g. "a" or "b"
+          example: a
+        postcode:
+          type: string
+          example: "10178"
+        latitude:
+          type: number
+          format: double
+          minimum: -90
+          maximum: 90
+          example: 52.5210
+        longitude:
+          type: number
+          format: double
+          minimum: -180
+          maximum: 180
+          example: 13.4130
+
+    HouseNumber:
+      allOf:
+        - type: object
+          required: [id]
+          properties:
+            id:
+              type: string
+              format: uuid
+              example: 094d22c5-9ec0-4917-b2b2-b82a5a89523d
+            collectorId:
+              type: string
+              readOnly: true
+              description: >-
+                The collector that owns this row, if any. Rows owned by a
+                collector are changed only by its runs.
+              example: bonn
+            externalId:
+              type: string
+              readOnly: true
+              description: The row's stable ID in its collector's source, if any. Only collectors set it.
+              example: bonn-0815
+        - $ref: "#/components/schemas/HouseNumberInput"
+
+    NearbyHouseNumber:
+      type: object
+      required: [houseNumber, street, distanceMeters]
+      properties:
+        houseNumber:
+          $ref: "#/components/schemas/HouseNumber"
+        street:
+          $ref: "#/components/schemas/Street"
+        distanceMeters:
+          type: number
+          format: double
+          description: Great-circle distance from the query point in meters
+          example: 12.4
+
+    NearbyGeoObject:
+      type: object
+      required: [geoObject, street, distanceMeters]
+      properties:
+        geoObject:
+          $ref: "#/components/schemas/GeoObject"
+        street:
+          $ref: "#/components/schemas/Street"
+        houseNumber:
+          allOf:
+            - $ref: "#/components/schemas/HouseNumber"
+          description: The geo object's house number; omitted if it has none
+        distanceMeters:
+          type: number
+          format: double
+          description: Great-circle distance from the query point to the geo object in meters
+          example: 8.3
+
+    ReverseGeocodeResult:
+      type: object
+      required: [houseNumbers, geoObjects]
+      properties:
+        houseNumbers:
+          type: array
+          description: The nearest house numbers, nearest first
+          items:
+            $ref: "#/components/schemas/NearbyHouseNumber"
+        geoObjects:
+          type: array
+          description: The nearest geo objects, nearest first
+          items:
+            $ref: "#/components/schemas/NearbyGeoObject"
+
+    GeoObjectInput:
+      type: object
+      required: [name, group, streetId, latitude, longitude]
+      properties:
+        name:
+          type: string
+          description: Unique within the group
+          example: Hydrant 12
+        group:
+          type: string
+          example: hydrants
+        streetId:
+          type: string
+          format: uuid
+          description: >-
+            ID of the referenced Street entity. Deleting the street deletes
+            its geo objects.
+          example: db94a625-aa11-4c37-b9ff-9706e792e7dd
+        houseNumberId:
+          type: string
+          format: uuid
+          nullable: true
+          description: >-
+            Optional ID of a HouseNumber on the referenced street. Deleting the
+            house number clears this field and keeps the geo object.
+          example: 094d22c5-9ec0-4917-b2b2-b82a5a89523d
+        latitude:
+          type: number
+          format: double
+          minimum: -90
+          maximum: 90
+          description: The geo object's own position, independent of the street and house number
+          example: 52.5212
+        longitude:
+          type: number
+          format: double
+          minimum: -180
+          maximum: 180
+          example: 13.4135
+        externalId:
+          type: string
+          minLength: 1
+          maxLength: 255
+          nullable: true
+          description: >-
+            Optional ID of the object in another system that keeps it in sync,
+            such as tileserve-go. Unique across geo objects.
+          example: tileserve:6f1c2d3e-0000-4000-8000-000000000000:5b0f3c1e-8f2a-4a8e-9a43-2f1d6c7b9e10
+
+    AddressMatch:
+      type: object
+      required: [streetId, street, city, district, country, latitude, longitude]
+      properties:
+        streetId:
+          type: string
+          format: uuid
+        houseNumberId:
+          type: string
+          format: uuid
+        street:
+          type: string
+          example: Hauptstraße
+        houseNumber:
+          type: integer
+          example: 12
+        numberAddition:
+          type: string
+          example: a
+        postcode:
+          type: string
+          example: "53111"
+        city:
+          type: string
+        district:
+          type: string
+        country:
+          type: string
+        latitude:
+          type: number
+          format: double
+          description: The house number's position, or the street's when there is none
+        longitude:
+          type: number
+          format: double
+
+    GeoObject:
+      allOf:
+        - type: object
+          required: [id]
+          properties:
+            id:
+              type: string
+              format: uuid
+              example: 5b0f3c1e-8f2a-4a8e-9a43-2f1d6c7b9e10
+            collectorId:
+              type: string
+              readOnly: true
+              description: >-
+                The collector that owns this row, if any. Rows owned by a
+                collector are changed only by its runs.
+              example: bonn
+        - $ref: "#/components/schemas/GeoObjectInput"
+
+    GeoObjectRefs:
+      type: object
+      description: Geo objects named by ID, by external ID, or both. At least one entry is required.
+      properties:
+        ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+        externalIds:
+          type: array
+          items:
+            type: string
+            minLength: 1
+            maxLength: 255
+
+    BulkDeleteResult:
+      type: object
+      required: [deleted]
+      properties:
+        deleted:
+          type: integer
+          format: int64
+          description: Number of geo objects deleted
+
+    BulkHouseNumberInput:
+      type: object
+      required: [number, postcode, latitude, longitude]
+      properties:
+        number:
+          type: integer
+          minimum: 1
+          example: 12
+        numberAddition:
+          type: string
+          nullable: true
+          description: Optional suffix, e.g. "a" or "b"
+          example: a
+        postcode:
+          type: string
+          example: "10178"
+        latitude:
+          type: number
+          format: double
+          minimum: -90
+          maximum: 90
+          example: 52.5210
+        longitude:
+          type: number
+          format: double
+          minimum: -180
+          maximum: 180
+          example: 13.4130
+
+    BulkStreetInput:
+      type: object
+      required: [city, district, name, country, latitude, longitude]
+      properties:
+        city:
+          type: string
+          example: Berlin
+        district:
+          type: string
+          example: Mitte
+        name:
+          type: string
+          example: Alexanderplatz
+        country:
+          type: string
+          example: Germany
+        latitude:
+          type: number
+          format: double
+          minimum: -90
+          maximum: 90
+          example: 52.5219
+        longitude:
+          type: number
+          format: double
+          minimum: -180
+          maximum: 180
+          example: 13.4132
+        houseNumbers:
+          type: array
+          items:
+            $ref: "#/components/schemas/BulkHouseNumberInput"
+
+    BulkResult:
+      type: object
+      required: [street, houseNumbers]
+      properties:
+        street:
+          $ref: "#/components/schemas/Street"
+        houseNumbers:
+          type: array
+          items:
+            $ref: "#/components/schemas/HouseNumber"
+
+    ExportDocument:
+      type: object
+      required: [formatVersion, streets]
+      properties:
+        formatVersion:
+          type: integer
+          enum: [1]
+        exportedAt:
+          type: string
+          format: date-time
+        streets:
+          type: array
+          items:
+            $ref: "#/components/schemas/ExportStreet"
+
+    ExportStreet:
+      type: object
+      required: [name, district, city, country, latitude, longitude]
+      properties:
+        name:
+          type: string
+        district:
+          type: string
+        city:
+          type: string
+        country:
+          type: string
+        latitude:
+          type: number
+          format: double
+          minimum: -90
+          maximum: 90
+        longitude:
+          type: number
+          format: double
+          minimum: -180
+          maximum: 180
+        collectorId:
+          type: string
+          description: The collector that owned the street, absent for a manual one. Import uses it only to filter.
+        houseNumbers:
+          type: array
+          items:
+            $ref: "#/components/schemas/ExportHouseNumber"
+        geoObjects:
+          type: array
+          items:
+            $ref: "#/components/schemas/ExportGeoObject"
+
+    ExportHouseNumber:
+      type: object
+      required: [number, postcode, latitude, longitude]
+      properties:
+        number:
+          type: integer
+          minimum: 1
+        numberAddition:
+          type: string
+        postcode:
+          type: string
+        latitude:
+          type: number
+          format: double
+          minimum: -90
+          maximum: 90
+        longitude:
+          type: number
+          format: double
+          minimum: -180
+          maximum: 180
+        collectorId:
+          type: string
+
+    ExportGeoObject:
+      type: object
+      required: [name, group, latitude, longitude]
+      properties:
+        name:
+          type: string
+        group:
+          type: string
+        houseNumber:
+          type: object
+          description: One of the street's houseNumbers
+          required: [number]
+          properties:
+            number:
+              type: integer
+            numberAddition:
+              type: string
+        latitude:
+          type: number
+          format: double
+          minimum: -90
+          maximum: 90
+        longitude:
+          type: number
+          format: double
+          minimum: -180
+          maximum: 180
+        externalId:
+          type: string
+          minLength: 1
+          maxLength: 255
+        collectorId:
+          type: string
+
+    ImportEntityStats:
+      type: object
+      required: [created, updated, unchanged, skipped]
+      properties:
+        created:
+          type: integer
+        updated:
+          type: integer
+        unchanged:
+          type: integer
+        skipped:
+          type: integer
+          description: >-
+            Stored rows that differ from the document and were left as they
+            are: in mode skip, or because a collector owns them
+
+    ImportResult:
+      type: object
+      required: [dryRun, streets, houseNumbers, geoObjects]
+      properties:
+        dryRun:
+          type: boolean
+        streets:
+          $ref: "#/components/schemas/ImportEntityStats"
+        houseNumbers:
+          $ref: "#/components/schemas/ImportEntityStats"
+        geoObjects:
+          $ref: "#/components/schemas/ImportEntityStats"
+
+    APITokenInput:
+      type: object
+      required: [name]
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          maxLength: 200
+          example: import script
+        expires_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the token stops working; must be in the future. Omit or null for no expiry.
+          example: "2027-01-01T00:00:00Z"
+
+    APIToken:
+      type: object
+      description: A static token as tmd-kit's token routes describe it.
+      required: [id, name, owner, owner_kind, hint, created_by, created_at, expires_at, last_used_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: 5f0e6d0b-3c39-4a4e-9a55-0f3c8a1c2b7d
+        name:
+          type: string
+          example: import script
+        owner:
+          type: string
+          description: The owner's OIDC subject, or `service:<name>` for a service account.
+        owner_kind:
+          type: string
+          enum: [user, service]
+        hint:
+          type: string
+          description: The token's prefix and last characters, to tell tokens apart.
+          example: "tmd_address_api_…a1B2"
+        created_by:
+          type: string
+          description: The OIDC subject of who issued the token, or `servicebus` for service discovery.
+        created_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+          nullable: true
+        last_used_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: Approximate (recorded at most once a minute)
+
+    APITokenList:
+      type: object
+      required: [tokens]
+      properties:
+        tokens:
+          type: array
+          items:
+            $ref: "#/components/schemas/APIToken"
+
+    CreatedAPIToken:
+      allOf:
+        - $ref: "#/components/schemas/APIToken"
+        - type: object
+          required: [token]
+          properties:
+            token:
+              type: string
+              description: The bearer token. Shown only in this response.
+
+    UIConfig:
+      type: object
+      required: [oidc, version, commit, branch]
+      properties:
+        oidc:
+          type: object
+          required: [issuer, clientId, scope]
+          properties:
+            issuer:
+              type: string
+              example: https://auth.example.com/realms/example
+            clientId:
+              type: string
+              example: address-serv
+            scope:
+              type: string
+              example: openid profile email
+        version:
+          type: string
+          example: v1.2.0
+        commit:
+          type: string
+          example: 39e8906
+        branch:
+          type: string
+          description: Git branch the build was made from; empty when unknown.
+          example: main
+
+    LocalizedText:
+      description: A plain string, or an object mapping two-letter language codes to strings
+      oneOf:
+        - type: string
+        - type: object
+          additionalProperties:
+            type: string
+      example:
+        en: Source URL
+        de: Quell-URL
+
+    CollectorSetting:
+      type: object
+      required: [key, label, type]
+      properties:
+        key:
+          type: string
+          example: source_url
+        label:
+          $ref: "#/components/schemas/LocalizedText"
+        description:
+          $ref: "#/components/schemas/LocalizedText"
+        type:
+          type: string
+          enum: [string, secret, integer, number, boolean]
+        required:
+          type: boolean
+        default:
+          description: The value used when none is set; never present for secrets
+
+    Collector:
+      type: object
+      required: [id, path, status, name, version, settingsSchema, settings, secretsSet, schedule, discoveredAt, updatedAt]
+      properties:
+        id:
+          type: string
+          example: bonn
+        path:
+          type: string
+          example: /collectors/bonn
+        status:
+          type: string
+          enum: [ok, invalid, missing]
+        error:
+          type: string
+          description: Why an invalid collector was rejected
+        name:
+          type: string
+          example: Bonn open data
+        version:
+          type: string
+          example: 1.0.0
+        description:
+          $ref: "#/components/schemas/LocalizedText"
+        settingsSchema:
+          type: array
+          items:
+            $ref: "#/components/schemas/CollectorSetting"
+        settings:
+          type: object
+          additionalProperties: true
+          description: The values of the settings that are set, except secrets
+        secretsSet:
+          type: array
+          items:
+            type: string
+          description: The keys of the secret settings that have a value
+        schedule:
+          type: string
+          description: The cron expression that starts runs, empty for none; see PUT /api/collectors/{id}/schedule
+          example: CRON_TZ=Europe/Berlin 0 3 * * *
+        nextRunAt:
+          type: string
+          format: date-time
+          description: >-
+            When the schedule next starts a run; absent without a schedule. It
+            may lie a few seconds in the past while a due run is being started.
+        discoveredAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        lastRun:
+          $ref: "#/components/schemas/CollectorRun"
+
+    EntityStats:
+      type: object
+      properties:
+        created: { type: integer }
+        updated: { type: integer }
+        unchanged: { type: integer }
+        adopted:
+          type: integer
+          description: Manual house numbers on the collector's streets that it took over
+        deleted: { type: integer }
+        released:
+          type: integer
+          description: Rows no longer returned that others depend on, turned into manual rows
+        skipped:
+          type: integer
+          description: Output entries not applied because they were invalid, repeated or could not be placed
+        conflicts:
+          type: integer
+          description: Output entries matching rows owned by others, which were left untouched
+
+    SyncIssue:
+      type: object
+      required: [kind, entity, key, reason]
+      properties:
+        kind:
+          type: string
+          enum: [skipped, conflict, adopted, released]
+        entity:
+          type: string
+          enum: [address, geoObject, street, houseNumber]
+        index:
+          type: integer
+          description: The entry's position in the output's addresses or geoObjects
+        key:
+          type: string
+          example: Adenauerallee 12a (Bonn-Zentrum, Bonn, DE)
+        reason:
+          type: string
+        rowId:
+          type: string
+          format: uuid
+          description: The stored row the issue is about
+
+    CollectorRunEvent:
+      type: object
+      description: A message on /api/collector-events.
+      required: [type, run]
+      properties:
+        type:
+          type: string
+          enum: [run]
+          description: "`run`: the run started, changed phase, saved more of its log, or ended."
+        run:
+          $ref: "#/components/schemas/CollectorRun"
+    CollectorRun:
+      type: object
+      required: [id, collectorId, status, triggeredBy, startedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        collectorId:
+          type: string
+          example: bonn
+        status:
+          type: string
+          enum: [running, succeeded, failed, cancelled]
+        phase:
+          type: string
+          enum: [collecting, applying]
+          description: Set while the run is running
+        triggeredBy:
+          type: string
+          description: The name of who started the run, or `schedule` for a run its schedule started
+          example: Ada Lovelace
+        startedAt:
+          type: string
+          format: date-time
+        finishedAt:
+          type: string
+          format: date-time
+        exitCode:
+          type: integer
+        error:
+          type: string
+        stats:
+          type: object
+          properties:
+            streets:
+              $ref: "#/components/schemas/EntityStats"
+            houseNumbers:
+              $ref: "#/components/schemas/EntityStats"
+            geoObjects:
+              $ref: "#/components/schemas/EntityStats"
+        issues:
+          type: array
+          description: The first 1000 issues of each kind; only returned for a single run
+          items:
+            $ref: "#/components/schemas/SyncIssue"
+        log:
+          type: string
+          description: >-
+            The tail (last 1 MiB) of the collector's stderr. While the run is
+            running, it holds the output so far, saved every few seconds. Only
+            returned for a single run.
+
+    StreetSuggestion:
+      type: object
+      required: [name, district, city, country, latitude, longitude]
+      properties:
+        name: {type: string}
+        district: {type: string}
+        city: {type: string}
+        country: {type: string}
+        latitude: {type: number, format: double}
+        longitude: {type: number, format: double}
+    HouseNumberSuggestion:
+      type: object
+      required: [number, postcode, latitude, longitude]
+      properties:
+        number:
+          type: string
+          description: The number with its addition
+          example: 12a
+        postcode: {type: string}
+        latitude: {type: number, format: double}
+        longitude: {type: number, format: double}
+    GeoObjectSuggestion:
+      type: object
+      required: [name, group, street, house_number, postcode, district, city, country, latitude, longitude]
+      properties:
+        name: {type: string}
+        group: {type: string}
+        street: {type: string}
+        house_number:
+          type: string
+          description: The number with its addition; empty if the object has none
+        postcode:
+          type: string
+          description: The house number's; empty if the object has none
+        district: {type: string}
+        city: {type: string}
+        country: {type: string}
+        latitude:
+          type: number
+          format: double
+          description: The object's own position
+        longitude: {type: number, format: double}
+    SuggestReverseResult:
+      type: object
+      required: [addresses, geo_objects]
+      properties:
+        addresses:
+          type: array
+          items:
+            type: object
+            required: [street, house_number, postcode, district, city, country, latitude, longitude, distance_meters]
+            properties:
+              street: {type: string}
+              house_number: {type: string}
+              postcode: {type: string}
+              district: {type: string}
+              city: {type: string}
+              country: {type: string}
+              latitude: {type: number, format: double}
+              longitude: {type: number, format: double}
+              distance_meters: {type: number, format: double}
+        geo_objects:
+          type: array
+          items:
+            allOf:
+              - $ref: "#/components/schemas/GeoObjectSuggestion"
+              - type: object
+                required: [distance_meters]
+                properties:
+                  distance_meters:
+                    type: number
+                    format: double
+                    description: Measured to the object's own position
+    Version:
+      type: object
+      required: [version, commit, commit_time, build_time, modified, go_version]
+      properties:
+        version:
+          type: string
+          description: Release tag, or "dev" when unknown.
+          example: v1.2.3
+        commit:
+          type: string
+          description: Full git commit hash; empty when unknown.
+          example: 26cd96c0f1e2d3c4b5a6978877665544332211aa
+        commit_time:
+          type: string
+          description: Commit timestamp (RFC 3339); empty when unknown.
+          example: "2026-11-01T10:00:00Z"
+        build_time:
+          type: string
+          description: Build timestamp (RFC 3339); empty when unknown.
+          example: "2026-11-02T08:30:00Z"
+        modified:
+          type: boolean
+          description: Whether the working tree had uncommitted changes at build time.
+        go_version:
+          type: string
+          example: go1.27.3
+    Health:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          example: ok
+    Ready:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          example: ready
+        instance:
+          type: string
+          description: The host name of the answering instance.
+    Status:
+      type: object
+      required: [version, commit, instance]
+      properties:
+        version:
+          type: string
+          description: Release tag, or "dev" when unknown.
+          example: v1.2.3
+        commit:
+          type: string
+        commit_time:
+          type: string
+        build_time:
+          type: string
+        modified:
+          type: boolean
+        go_version:
+          type: string
+        instance:
+          type: string
+          description: The host name of the answering instance.
+    Problem:
+      type: object
+      description: RFC 9457 problem details.
+      required: [type, title, status]
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+      example:
+        error: street not found

@@ -1,7 +1,6 @@
 import { useMemo, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router';
 import { Breadcrumbs, Link as MuiLink, Typography } from '@mui/material';
-import { useTranslation } from 'react-i18next';
 import type {
   GeoObject,
   GeoObjectInput,
@@ -42,7 +41,6 @@ function commonPostcode(houseNumbers: HouseNumber[]): string {
 }
 
 export default function StreetPage() {
-  const { t } = useTranslation();
   const { streetId = '' } = useParams<{ streetId: string }>();
   const api = useApi();
   const confirm = useConfirm();
@@ -80,7 +78,7 @@ export default function StreetPage() {
 
   if (street.loading) return <RouteFallback />;
   if (!street.data) {
-    return <PageNotice message={street.error ?? t('street.notFound')} />;
+    return <PageNotice message={street.error ?? 'Street not found.'} />;
   }
   const current = street.data;
 
@@ -91,9 +89,9 @@ export default function StreetPage() {
 
   const onDeleteStreet = async () => {
     const ok = await confirm({
-      title: t('streets.deleteTitle'),
-      message: t('streets.deleteMessage', { name: current.name, city: current.city }),
-      confirmLabel: t('common.delete'),
+      title: 'Delete street?',
+      message: `Delete ${current.name} in ${current.city} together with all of its house numbers and geo objects?`,
+      confirmLabel: 'Delete',
       destructive: true,
     });
     if (!ok) return;
@@ -123,12 +121,9 @@ export default function StreetPage() {
 
   const onDeleteHouseNumber = async (h: HouseNumber) => {
     const ok = await confirm({
-      title: t('houseNumbers.deleteTitle'),
-      message: t('houseNumbers.deleteMessage', {
-        number: formatHouseNumber(h),
-        street: current.name,
-      }),
-      confirmLabel: t('common.delete'),
+      title: 'Delete house number?',
+      message: `Delete ${current.name} ${formatHouseNumber(h)}?`,
+      confirmLabel: 'Delete',
       destructive: true,
     });
     if (!ok) return;
@@ -157,9 +152,9 @@ export default function StreetPage() {
 
   const onDeleteGeoObject = async (g: GeoObject) => {
     const ok = await confirm({
-      title: t('geoObjects.deleteTitle'),
-      message: t('geoObjects.deleteMessage', { name: g.name, group: g.group }),
-      confirmLabel: t('common.delete'),
+      title: 'Delete geo object?',
+      message: `Delete ${g.name} (${g.group})?`,
+      confirmLabel: 'Delete',
       destructive: true,
     });
     if (!ok) return;
@@ -176,7 +171,7 @@ export default function StreetPage() {
     <>
       <Breadcrumbs className="street-page__breadcrumbs">
         <MuiLink component={Link} to={ROUTES.streets} underline="hover" color="inherit">
-          {t('nav.streets')}
+          Streets
         </MuiLink>
         <MuiLink
           component={Link}

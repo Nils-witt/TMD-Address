@@ -22,3 +22,4 @@ data
 docs
 *.md
 frontend/dist
+frontend/src/styles/generated

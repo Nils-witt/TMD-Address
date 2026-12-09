@@ -10,12 +10,11 @@ import {
   TableRow,
   Typography,
 } from '@mui/material';
-import AddIcon from '@mui/icons-material/Add';
-import { useTranslation } from 'react-i18next';
 import RowActions from '../../components/RowActions';
 import type { GeoObject, HouseNumber } from '../../api/types';
 import { formatCoordinates, formatHouseNumber, osmUrl } from '../../lib/format';
 import './GeoObjectsTable.scss';
+import SymbolIcon from '@/components/symbols/SymbolIcon';
 
 /** The geo objects on one street. */
 export default function GeoObjectsTable({
@@ -35,26 +34,27 @@ export default function GeoObjectsTable({
   onEdit: (g: GeoObject) => void;
   onDelete: (g: GeoObject) => void;
 }) {
-  const { t } = useTranslation();
   return (
     <Paper className="geo-objects-table">
       <div className="geo-objects-table__header">
         <Typography variant="h6" component="h2">
-          {t('geoObjects.title', { count: geoObjects.length })}
+          {geoObjects.length === 1
+            ? `${geoObjects.length} geo object`
+            : `${geoObjects.length} geo objects`}
         </Typography>
-        <Button variant="contained" startIcon={<AddIcon />} onClick={onCreate}>
-          {t('geoObjects.newGeoObject')}
+        <Button variant="contained" startIcon={<SymbolIcon name="add" />} onClick={onCreate}>
+          Add geo object
         </Button>
       </div>
       <TableContainer>
         <Table size="small">
           <TableHead>
             <TableRow>
-              <TableCell>{t('fields.name')}</TableCell>
-              <TableCell>{t('fields.group')}</TableCell>
-              <TableCell>{t('fields.houseNumber')}</TableCell>
-              <TableCell>{t('fields.coordinates')}</TableCell>
-              <TableCell align="right">{t('common.actions')}</TableCell>
+              <TableCell>Name</TableCell>
+              <TableCell>Group</TableCell>
+              <TableCell>House number</TableCell>
+              <TableCell>Coordinates</TableCell>
+              <TableCell align="right">Actions</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
@@ -91,7 +91,7 @@ export default function GeoObjectsTable({
       </TableContainer>
       {!loading && geoObjects.length === 0 && (
         <Typography variant="body2" color="text.secondary" className="geo-objects-table__empty">
-          {t('geoObjects.empty')}
+          This street has no geo objects yet.
         </Typography>
       )}
     </Paper>

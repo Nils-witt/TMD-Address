@@ -1,15 +1,15 @@
 import { Chip, Tooltip } from '@mui/material';
-import SyncIcon from '@mui/icons-material/Sync';
-import { useTranslation } from 'react-i18next';
+import SymbolIcon from '@/components/symbols/SymbolIcon';
 
 /** Marks a row a collector owns, which only its runs may change. */
 export default function CollectorChip({ collectorId }: { collectorId: string }) {
-  const { t } = useTranslation();
   return (
-    <Tooltip title={t('collectors.managedHint', { id: collectorId })}>
+    <Tooltip
+      title={`Kept in sync by the collector "${collectorId}". Only its runs can change this.`}
+    >
       <Chip
-        icon={<SyncIcon />}
-        label={t('collectors.managedBy', { id: collectorId })}
+        icon={<SymbolIcon name="sync" />}
+        label={`Collector ${collectorId}`}
         size="small"
         variant="outlined"
       />

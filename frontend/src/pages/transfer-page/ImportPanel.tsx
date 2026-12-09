@@ -9,8 +9,6 @@ import {
   RadioGroup,
   Typography,
 } from '@mui/material';
-import UploadFileIcon from '@mui/icons-material/UploadFile';
-import { useTranslation } from 'react-i18next';
 import type { ImportMode, ImportResult } from '../../api/types';
 import ErrorBanner from '../../components/ErrorBanner';
 import SourceFilterFields from '../../features/transfer/SourceFilterFields';
@@ -24,9 +22,9 @@ import { useConfirm } from '../../hooks/useConfirm';
 import { useTransfer } from '../../hooks/useTransfer';
 import { errorMessage } from '../../lib/errors';
 import ImportResultTable from './ImportResultTable';
+import SymbolIcon from '@/components/symbols/SymbolIcon';
 
 export default function ImportPanel({ collectorOptions }: { collectorOptions: string[] }) {
-  const { t } = useTranslation();
   const confirm = useConfirm();
   const { importFile } = useTransfer();
   const [file, setFile] = useState<File | null>(null);
@@ -48,9 +46,9 @@ export default function ImportPanel({ collectorOptions }: { collectorOptions: st
     if (!file) return;
     if (!dryRun) {
       const ok = await confirm({
-        title: t('transfer.confirmTitle'),
-        message: t('transfer.confirmMessage', { name: file.name }),
-        confirmLabel: t('transfer.import'),
+        title: 'Import file?',
+        message: `Import ${file.name}? All rows are written together, or none if anything fails.`,
+        confirmLabel: 'Import',
       });
       if (!ok) return;
     }
@@ -72,16 +70,22 @@ export default function ImportPanel({ collectorOptions }: { collectorOptions: st
     <Paper className="transfer-panel">
       <div>
         <Typography variant="h6" component="h1">
-          {t('transfer.importTitle')}
+          Import
         </Typography>
         <Typography variant="body2" color="text.secondary">
-          {t('transfer.importIntro')}
+          Import a file downloaded here. Rows are matched to stored ones by their address or name;
+          new rows are created as manual rows. Rows a collector owns are never changed.
         </Typography>
       </div>
       <ErrorBanner message={error} />
       <div className="transfer-panel__actions">
-        <Button component="label" variant="outlined" startIcon={<UploadFileIcon />} disabled={busy}>
-          {t('transfer.chooseFile')}
+        <Button
+          component="label"
+          variant="outlined"
+          startIcon={<SymbolIcon name="upload_file" />}
+          disabled={busy}
+        >
+          Choose file
           <input
             type="file"
             accept="application/json,.json"
@@ -94,7 +98,7 @@ export default function ImportPanel({ collectorOptions }: { collectorOptions: st
           />
         </Button>
         <Typography variant="body2" className="transfer-panel__file-name">
-          {file ? file.name : t('transfer.noFile')}
+          {file ? file.name : 'No file chosen'}
         </Typography>
       </div>
       <SourceFilterFields
@@ -105,22 +109,26 @@ export default function ImportPanel({ collectorOptions }: { collectorOptions: st
         disabled={busy}
       />
       <FormControl disabled={busy}>
-        <FormLabel id="import-mode">{t('transfer.mode')}</FormLabel>
+        <FormLabel id="import-mode">Rows that are already stored</FormLabel>
         <RadioGroup
           aria-labelledby="import-mode"
           value={mode}
           onChange={(e) => changed(setMode)(e.target.value as ImportMode)}
         >
-          <FormControlLabel value="skip" control={<Radio />} label={t('transfer.modeSkip')} />
-          <FormControlLabel value="update" control={<Radio />} label={t('transfer.modeUpdate')} />
+          <FormControlLabel value="skip" control={<Radio />} label="Keep them as they are" />
+          <FormControlLabel
+            value="update"
+            control={<Radio />}
+            label="Overwrite manual rows with the file's values"
+          />
         </RadioGroup>
       </FormControl>
       <div className="transfer-panel__actions">
         <Button variant="outlined" disabled={!ready} onClick={() => void run(true)}>
-          {t('transfer.preview')}
+          Preview
         </Button>
         <Button variant="contained" disabled={!ready} onClick={() => void run(false)}>
-          {busy ? t('transfer.importing') : t('transfer.import')}
+          {busy ? 'Importing…' : 'Import'}
         </Button>
       </div>
       {result && <ImportResultTable result={result} />}
