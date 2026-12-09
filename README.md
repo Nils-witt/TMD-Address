@@ -170,6 +170,13 @@ the shared section of `CLAUDE.md` with the TMD root's copy. The TMD repository i
 the Actions secret `TMD_ROOT_TOKEN`, a fine-grained token that can only read Nils-witt/TMD's contents. Dependabot runs
 get no Actions secrets and skip the comparison.
 
+## Upgrading
+
+The schema is managed by [goose](https://github.com/pressly/goose) migrations, applied on every start (one instance at a
+time, under an advisory lock). The first migration is a baseline that takes over the schema the GORM releases built: it
+creates only what is missing. Upgrade a database to the last GORM release first. Those releases refused to start on
+duplicate house numbers, street external IDs or geo object names and listed them; the baseline no longer checks.
+
 ## Releasing
 
 Push a `v*` tag (for example `v1.4.0`). The Docker workflow builds the image, scans it with Trivy (fixable HIGH and

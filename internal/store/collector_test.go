@@ -99,12 +99,9 @@ func TestCollectorStore_UpdateSettings(t *testing.T) {
 	f := newSyncFixture(t)
 	ctx := t.Context()
 
-	err := f.db.Model(&Collector{}).Where("id = ?", f.id).Update("settings_schema", jsonValue{[]contract.SettingSpec{
+	execT(t, f.db, "UPDATE collectors SET settings_schema = $1 WHERE id = $2", []contract.SettingSpec{
 		{Key: "token", Type: contract.SettingSecret},
-	}}).Error
-	if err != nil {
-		t.Fatal(err)
-	}
+	}, f.id)
 
 	c, err := f.cs.UpdateSettings(ctx, f.id, SettingsInput{"token": json.RawMessage(`"s"`)})
 	if err != nil || string(c.Settings["token"]) != `"s"` {
@@ -144,9 +141,7 @@ func TestCollectorStore_Delete(t *testing.T) {
 			f := newSyncFixture(t)
 			f.sync(t, contract.Output{Addresses: []contract.Address{f.addr("A", 1, 0)}})
 
-			if err := f.db.Model(&Collector{}).Where("id = ?", f.id).Update("status", tt.status).Error; err != nil {
-				t.Fatal(err)
-			}
+			execT(t, f.db, "UPDATE collectors SET status = $1 WHERE id = $2", tt.status, f.id)
 
 			if tt.running {
 				if _, err := f.cs.CreateRun(t.Context(), f.id, "test"); err != nil {
@@ -158,8 +153,8 @@ func TestCollectorStore_Delete(t *testing.T) {
 				t.Fatalf("Delete = %v, want %v", err, tt.wantErr)
 			}
 
-			var streets []Street
-			if err := f.db.Where("city = ?", f.city).Find(&streets).Error; err != nil {
+			streets, err := queryAll[Street](t.Context(), f.db, "SELECT "+streetColumns+" FROM streets WHERE city = $1", f.city)
+			if err != nil {
 				t.Fatal(err)
 			}
 

@@ -7,30 +7,29 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgconn"
-	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // GeoObject is a named, grouped point at a street and optionally one of its
 // house numbers. Its coordinates are its own and need not match those of the
 // street or house number. Its name is unique within its group.
 type GeoObject struct {
-	ID   uuid.UUID `json:"id" gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
-	Name string    `json:"name" gorm:"not null"`
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
 	// Group is stored as group_name because GROUP is an SQL keyword.
-	Group    string    `json:"group" gorm:"column:group_name;not null;index"`
-	StreetID uuid.UUID `json:"streetId" gorm:"type:uuid;not null;index"`
+	Group    string    `json:"group" db:"group_name"`
+	StreetID uuid.UUID `json:"streetId"`
 	// HouseNumberID, when set, must reference a house number on StreetID.
-	HouseNumberID *uuid.UUID `json:"houseNumberId,omitempty" gorm:"type:uuid;index"`
-	Latitude      float64    `json:"latitude" gorm:"type:double precision;not null"`
-	Longitude     float64    `json:"longitude" gorm:"type:double precision;not null"`
+	HouseNumberID *uuid.UUID `json:"houseNumberId,omitempty"`
+	Latitude      float64    `json:"latitude"`
+	Longitude     float64    `json:"longitude"`
 	// ExternalID, when set, identifies the object in another system that
 	// keeps it in sync, such as a tileserve-go instance. It is unique.
-	ExternalID *string `json:"externalId,omitempty" gorm:"column:external_id"`
+	ExternalID *string `json:"externalId,omitempty"`
 	// CollectorID, when set, names the collector that owns the geo object;
 	// only that collector's runs may change it.
-	CollectorID *string `json:"collectorId,omitempty" gorm:"index"`
+	CollectorID *string `json:"collectorId,omitempty"`
 }
 
 // maxExternalIDLength bounds GeoObject.ExternalID.
@@ -90,7 +89,7 @@ var (
 	ErrNameTaken = errors.New("name is already used by another geo object in this group")
 )
 
-// Names of the unique indexes on geo_objects, created by Migrate.
+// Names of the unique indexes on geo_objects.
 const (
 	geoObjectsExternalIDKey = "geo_objects_external_id_key"
 	geoObjectsGroupNameKey  = "geo_objects_group_name_name_key"
@@ -100,11 +99,10 @@ const (
 // to the matching domain error and returns other errors unchanged.
 func geoObjectWriteError(err error) error {
 	switch {
-	case errors.Is(err, gorm.ErrForeignKeyViolated):
+	case isForeignKeyViolation(err):
 		return ErrStreetNotFound
-	case errors.Is(err, gorm.ErrDuplicatedKey):
-		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) && pgErr.ConstraintName == geoObjectsGroupNameKey {
+	case isUniqueViolation(err):
+		if pgError(err, uniqueViolation).ConstraintName == geoObjectsGroupNameKey {
 			return ErrNameTaken
 		}
 
@@ -114,14 +112,28 @@ func geoObjectWriteError(err error) error {
 	return err
 }
 
+// geoObjectColumns lists the columns of a GeoObject, for SELECT and
+// RETURNING.
+const geoObjectColumns = "id, name, group_name, street_id, house_number_id, latitude, longitude, external_id, collector_id"
+
 // GeoObjectStore reads and writes geo objects.
 type GeoObjectStore struct {
-	db *gorm.DB
+	db *pgxpool.Pool
 }
 
 // NewGeoObjectStore returns a GeoObjectStore backed by db.
-func NewGeoObjectStore(db *gorm.DB) *GeoObjectStore {
+func NewGeoObjectStore(db *pgxpool.Pool) *GeoObjectStore {
 	return &GeoObjectStore{db: db}
+}
+
+// insertGeoObject inserts g as a manual geo object and returns it as stored.
+func insertGeoObject(ctx context.Context, q querier, g GeoObject) (GeoObject, error) {
+	out, err := queryOne[GeoObject](ctx, q, `INSERT INTO geo_objects
+		(name, group_name, street_id, house_number_id, latitude, longitude, external_id)
+		VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING `+geoObjectColumns,
+		g.Name, g.Group, g.StreetID, g.HouseNumberID, g.Latitude, g.Longitude, g.ExternalID)
+
+	return out, geoObjectWriteError(err)
 }
 
 // Create inserts g and returns it with its generated ID. It returns
@@ -129,20 +141,24 @@ func NewGeoObjectStore(db *gorm.DB) *GeoObjectStore {
 // the references are invalid, and ErrNameTaken or ErrExternalIDTaken if
 // another geo object already has g's name in its group or g's external ID.
 func (st *GeoObjectStore) Create(ctx context.Context, g GeoObject) (GeoObject, error) {
-	g.CollectorID = nil
+	var out GeoObject
 
-	err := st.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := checkHouseNumberOnStreet(tx, g); err != nil {
+	err := pgx.BeginFunc(ctx, st.db, func(tx pgx.Tx) error {
+		if err := checkHouseNumberOnStreet(ctx, tx, g); err != nil {
 			return err
 		}
 
-		return geoObjectWriteError(tx.Create(&g).Error)
+		var err error
+
+		out, err = insertGeoObject(ctx, tx, g)
+
+		return err
 	})
 	if err != nil {
 		return GeoObject{}, err
 	}
 
-	return g, nil
+	return out, nil
 }
 
 // escapeLike escapes the LIKE wildcards in s, using backslash as the escape
@@ -166,89 +182,75 @@ type GeoObjectFilter struct {
 
 // List returns the geo objects matching filter, ordered by ID.
 func (st *GeoObjectStore) List(ctx context.Context, filter GeoObjectFilter) ([]GeoObject, error) {
-	query := st.db.WithContext(ctx)
+	var c conds
 
 	if filter.Name != "" {
-		query = query.Where("name ILIKE ?", "%"+filter.Name+"%")
+		c.add("name ILIKE " + c.arg("%"+filter.Name+"%"))
 	}
 
 	if filter.Group != "" {
-		query = query.Where("group_name ILIKE ?", filter.Group)
+		c.add("group_name ILIKE " + c.arg(filter.Group))
 	}
 
 	if filter.StreetID != nil {
-		query = query.Where("street_id = ?", *filter.StreetID)
+		c.add("street_id = " + c.arg(*filter.StreetID))
 	}
 
 	if filter.HouseNumberID != nil {
-		query = query.Where("house_number_id = ?", *filter.HouseNumberID)
+		c.add("house_number_id = " + c.arg(*filter.HouseNumberID))
 	}
 
 	if filter.ExternalID != "" {
-		query = query.Where("external_id = ?", filter.ExternalID)
+		c.add("external_id = " + c.arg(filter.ExternalID))
 	}
 
 	if filter.ExternalIDPrefix != "" {
-		query = query.Where(`external_id LIKE ? ESCAPE '\'`, escapeLike(filter.ExternalIDPrefix)+"%")
+		c.add("external_id LIKE " + c.arg(escapeLike(filter.ExternalIDPrefix)+"%") + ` ESCAPE '\'`)
 	}
 
-	geoObjects := []GeoObject{}
-	err := query.Order("id").Find(&geoObjects).Error
-
-	return geoObjects, err
+	return queryAll[GeoObject](ctx, st.db, "SELECT "+geoObjectColumns+" FROM geo_objects"+c.where()+" ORDER BY id", c.args...)
 }
 
 // Get returns the geo object with the given ID, or ErrNotFound.
 func (st *GeoObjectStore) Get(ctx context.Context, id uuid.UUID) (GeoObject, error) {
-	var g GeoObject
-
-	err := st.db.WithContext(ctx).Take(&g, "id = ?", id).Error
-
-	return g, notFound(err)
+	return queryOne[GeoObject](ctx, st.db, "SELECT "+geoObjectColumns+" FROM geo_objects WHERE id = $1", id)
 }
 
 // Update replaces the geo object with the given ID. A nil ExternalID keeps
 // the stored one. It returns ErrNotFound if it does not exist, and the same
 // reference and conflict errors as Create.
 func (st *GeoObjectStore) Update(ctx context.Context, id uuid.UUID, g GeoObject) (GeoObject, error) {
-	g.ID = id
+	var out GeoObject
 
-	err := st.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := checkHouseNumberOnStreet(tx, g); err != nil {
+	err := pgx.BeginFunc(ctx, st.db, func(tx pgx.Tx) error {
+		if err := checkHouseNumberOnStreet(ctx, tx, g); err != nil {
 			return err
 		}
 
-		omitted := []string{"id", "collector_id"}
-		if g.ExternalID == nil {
-			omitted = append(omitted, "external_id")
+		var err error
+
+		out, err = queryOne[GeoObject](ctx, tx, `UPDATE geo_objects
+			SET name = $2, group_name = $3, street_id = $4, house_number_id = $5, latitude = $6, longitude = $7,
+				external_id = COALESCE($8, external_id)
+			WHERE id = $1 AND `+manualRow+` RETURNING `+geoObjectColumns,
+			id, g.Name, g.Group, g.StreetID, g.HouseNumberID, g.Latitude, g.Longitude, g.ExternalID)
+		if errors.Is(err, ErrNotFound) {
+			return refusal(ctx, tx, "geo object", nil, "geo_objects", "id = $1", id)
 		}
 
-		res := tx.Model(&g).Where(manualRow).Select("*").Omit(omitted...).Updates(&g)
-		if res.Error != nil {
-			return geoObjectWriteError(res.Error)
-		}
-
-		if res.RowsAffected == 0 {
-			return refusal(tx, "geo object", nil, "geo_objects", "id = ?", id)
-		}
-
-		return tx.Take(&g, "id = ?", id).Error
+		return geoObjectWriteError(err)
 	})
 	if err != nil {
 		return GeoObject{}, err
 	}
 
-	return g, nil
+	return out, nil
 }
 
 // GetByExternalID returns the geo object with the given external ID, or
 // ErrNotFound.
 func (st *GeoObjectStore) GetByExternalID(ctx context.Context, externalID string) (GeoObject, error) {
-	var g GeoObject
-
-	err := st.db.WithContext(ctx).Take(&g, "external_id = ?", externalID).Error
-
-	return g, notFound(err)
+	return queryOne[GeoObject](ctx, st.db, "SELECT "+geoObjectColumns+" FROM geo_objects WHERE external_id = $1", externalID)
 }
 
 // UpsertByExternalID creates the geo object with the given external ID, or
@@ -261,32 +263,41 @@ func (st *GeoObjectStore) UpsertByExternalID(
 	g GeoObject,
 ) (GeoObject, bool, error) {
 	g.ExternalID = &externalID
-	g.CollectorID = nil
 
-	var created bool
+	var (
+		out     GeoObject
+		created bool
+	)
 
-	err := st.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := checkHouseNumberOnStreet(tx, g); err != nil {
+	err := pgx.BeginFunc(ctx, st.db, func(tx pgx.Tx) error {
+		if err := checkHouseNumberOnStreet(ctx, tx, g); err != nil {
 			return err
 		}
 
-		var existing GeoObject
+		var (
+			id          uuid.UUID
+			collectorID *string
+		)
 
-		err := tx.Clauses(clause.Locking{Strength: clause.LockingStrengthUpdate}).
-			Select("id", "collector_id").
-			Take(&existing, "external_id = ?", externalID).Error
+		err := tx.QueryRow(ctx, "SELECT id, collector_id FROM geo_objects WHERE external_id = $1 FOR UPDATE",
+			externalID).Scan(&id, &collectorID)
 
 		switch {
-		case err == nil && existing.CollectorID != nil:
-			return ownedBy([]string{*existing.CollectorID}, "the geo object belongs to %s; only its runs can change it")
-		case errors.Is(err, gorm.ErrRecordNotFound):
+		case err == nil && collectorID != nil:
+			return ownedBy([]string{*collectorID}, "the geo object belongs to %s; only its runs can change it")
+		case errors.Is(err, pgx.ErrNoRows):
 			created = true
-			g.ID = uuid.Nil
-			err = tx.Create(&g).Error
-		case err == nil:
-			g.ID = existing.ID
-			err = tx.Model(&g).Clauses(clause.Returning{}).Select("*").Omit("id", "collector_id").Updates(&g).Error
+			out, err = insertGeoObject(ctx, tx, g)
+
+			return err
+		case err != nil:
+			return err
 		}
+
+		out, err = queryOne[GeoObject](ctx, tx, `UPDATE geo_objects
+			SET name = $2, group_name = $3, street_id = $4, house_number_id = $5, latitude = $6, longitude = $7
+			WHERE id = $1 RETURNING `+geoObjectColumns,
+			id, g.Name, g.Group, g.StreetID, g.HouseNumberID, g.Latitude, g.Longitude)
 
 		return geoObjectWriteError(err)
 	})
@@ -294,29 +305,29 @@ func (st *GeoObjectStore) UpsertByExternalID(
 		return GeoObject{}, false, err
 	}
 
-	return g, created, nil
+	return out, created, nil
 }
 
 // DeleteByExternalID removes the geo object with the given external ID. It
 // returns ErrNotFound if there is none, and an error matching
 // ErrOwnedByCollector if a collector owns it.
 func (st *GeoObjectStore) DeleteByExternalID(ctx context.Context, externalID string) error {
-	return st.deleteOne(ctx, "external_id = ?", externalID)
+	return st.deleteOne(ctx, "external_id = $1", externalID)
 }
 
 // Delete removes the geo object with the given ID. It returns ErrNotFound if
 // there is none, and an error matching ErrOwnedByCollector if a collector
 // owns it.
 func (st *GeoObjectStore) Delete(ctx context.Context, id uuid.UUID) error {
-	return st.deleteOne(ctx, "id = ?", id)
+	return st.deleteOne(ctx, "id = $1", id)
 }
 
+// deleteOne deletes the manual geo object matching cond, which takes arg as
+// $1.
 func (st *GeoObjectStore) deleteOne(ctx context.Context, cond string, arg any) error {
-	db := st.db.WithContext(ctx)
-
-	err := requireOneRow(db.Where(manualRow).Delete(&GeoObject{}, cond, arg))
+	err := execOne(ctx, st.db, "DELETE FROM geo_objects WHERE "+cond+" AND "+manualRow, arg)
 	if errors.Is(err, ErrNotFound) {
-		return refusal(db, "geo object", nil, "geo_objects", cond, arg)
+		return refusal(ctx, st.db, "geo object", nil, "geo_objects", cond, arg)
 	}
 
 	return err
@@ -367,11 +378,20 @@ func (r GeoObjectRefs) Validate() error {
 func (st *GeoObjectStore) DeleteMany(ctx context.Context, refs GeoObjectRefs) (int64, error) {
 	var deleted int64
 
-	err := st.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var owners []string
+	ids, externalIDs := refs.IDs, refs.ExternalIDs
+	if ids == nil {
+		ids = []uuid.UUID{}
+	}
 
-		err := refs.where(tx.Model(&GeoObject{})).Where("collector_id IS NOT NULL").
-			Distinct("collector_id").Order("collector_id").Pluck("collector_id", &owners).Error
+	if externalIDs == nil {
+		externalIDs = []string{}
+	}
+
+	const named = "(id = ANY($1) OR external_id = ANY($2))"
+
+	err := pgx.BeginFunc(ctx, st.db, func(tx pgx.Tx) error {
+		owners, err := queryColumn[string](ctx, tx, "SELECT DISTINCT collector_id FROM geo_objects WHERE "+named+
+			" AND collector_id IS NOT NULL ORDER BY collector_id", ids, externalIDs)
 		if err != nil {
 			return err
 		}
@@ -380,42 +400,28 @@ func (st *GeoObjectStore) DeleteMany(ctx context.Context, refs GeoObjectRefs) (i
 			return ownedBy(owners, "some of the geo objects belong to %s; only its runs can change them")
 		}
 
-		res := refs.where(tx).Delete(&GeoObject{})
-		deleted = res.RowsAffected
+		tag, err := tx.Exec(ctx, "DELETE FROM geo_objects WHERE "+named, ids, externalIDs)
+		deleted = tag.RowsAffected()
 
-		return res.Error
+		return err
 	})
 
 	return deleted, err
-}
-
-// where narrows query to the geo objects r names.
-func (r GeoObjectRefs) where(query *gorm.DB) *gorm.DB {
-	switch {
-	case len(r.IDs) > 0 && len(r.ExternalIDs) > 0:
-		return query.Where("id IN ? OR external_id IN ?", r.IDs, r.ExternalIDs)
-	case len(r.IDs) > 0:
-		return query.Where("id IN ?", r.IDs)
-	default:
-		return query.Where("external_id IN ?", r.ExternalIDs)
-	}
 }
 
 // checkHouseNumberOnStreet verifies that g's house number, if any, exists and
 // lies on g's street. It must run inside tx: the row is locked FOR SHARE until
 // tx ends, so the house number cannot move to another street before g is
 // written.
-func checkHouseNumberOnStreet(tx *gorm.DB, g GeoObject) error {
+func checkHouseNumberOnStreet(ctx context.Context, tx pgx.Tx, g GeoObject) error {
 	if g.HouseNumberID == nil {
 		return nil
 	}
 
-	var h HouseNumber
+	var streetID uuid.UUID
 
-	err := tx.Clauses(clause.Locking{Strength: clause.LockingStrengthShare}).
-		Select("street_id").
-		Take(&h, "id = ?", *g.HouseNumberID).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
+	err := tx.QueryRow(ctx, "SELECT street_id FROM house_numbers WHERE id = $1 FOR SHARE", *g.HouseNumberID).Scan(&streetID)
+	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrHouseNumberNotFound
 	}
 
@@ -423,7 +429,7 @@ func checkHouseNumberOnStreet(tx *gorm.DB, g GeoObject) error {
 		return err
 	}
 
-	if h.StreetID != g.StreetID {
+	if streetID != g.StreetID {
 		return ErrHouseNumberNotOnStreet
 	}
 

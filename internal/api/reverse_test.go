@@ -64,7 +64,7 @@ func TestHandleReverseGeocodeResponse(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	t.Cleanup(func() { _ = store.Close(db) })
+	t.Cleanup(db.Close)
 
 	if err := store.Migrate(t.Context(), db); err != nil {
 		t.Fatal(err)

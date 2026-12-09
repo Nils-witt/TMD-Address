@@ -106,10 +106,8 @@ func (s *syncer) syncHouseNumbers(groups []*streetGroup) error {
 }
 
 func (s *syncer) loadHouseNumbers(groups []*streetGroup) (*houseNumberSync, error) {
-	var rows []HouseNumber
-
-	err := s.tx.Where("collector_id = ? OR street_id IN (SELECT id FROM streets WHERE collector_id = ?)",
-		s.collectorID, s.collectorID).Find(&rows).Error
+	rows, err := queryAll[HouseNumber](s.ctx, s.tx, "SELECT "+houseNumberColumns+` FROM house_numbers
+		WHERE collector_id = $1 OR street_id IN (SELECT id FROM streets WHERE collector_id = $1)`, s.collectorID)
 	if err != nil {
 		return nil, err
 	}
@@ -146,7 +144,7 @@ func (s *syncer) loadHouseNumbers(groups []*streetGroup) (*houseNumberSync, erro
 	}
 
 	var foreignRows []HouseNumber
-	if err := findIn(s.tx, &foreignRows, "external_id", externalIDs, foreign, s.collectorID); err != nil {
+	if err := findIn(s.ctx, s.tx, &foreignRows, "SELECT "+houseNumberColumns+" FROM house_numbers", "external_id", externalIDs, foreign, s.collectorID); err != nil {
 		return nil, err
 	}
 
@@ -256,12 +254,12 @@ func (hs *houseNumberSync) removeStale() error {
 		}
 	}
 
-	if err := hs.release(&HouseNumber{}, released); err != nil {
+	if err := hs.release("house_numbers", released); err != nil {
 		return err
 	}
 
 	hs.stats.HouseNumbers.Released += len(released)
-	deleted, err := hs.deleteIDs(&HouseNumber{}, deletable)
+	deleted, err := hs.deleteIDs("house_numbers", deletable)
 	hs.stats.HouseNumbers.Deleted += deleted
 
 	return err
@@ -300,7 +298,7 @@ func (hs *houseNumberSync) update(op houseNumberOp) error {
 		hs.stats.HouseNumbers.Updated++
 	}
 
-	if err := hs.tx.Model(&HouseNumber{}).Where("id = ?", h.ID).Updates(changes).Error; err != nil {
+	if err := updateColumns(hs.ctx, hs.tx, "house_numbers", h.ID, changes); err != nil {
 		return err
 	}
 
@@ -364,7 +362,7 @@ func (hs *houseNumberSync) insert(ops []houseNumberOp) error {
 		return nil
 	}
 
-	if err := hs.tx.CreateInBatches(&rows, insertBatchSize).Error; err != nil {
+	if err := copyHouseNumbers(hs.ctx, hs.tx, rows); err != nil {
 		return err
 	}
 

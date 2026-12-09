@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"nilswitt.dev/tmd-address/internal/collector/contract"
 )
@@ -36,35 +36,27 @@ const (
 // Collector is an executable in the collectors folder that returns addresses
 // and geo objects to sync. Its ID is derived from its filename.
 type Collector struct {
-	ID          string                 `json:"id" gorm:"primaryKey"`
-	Path        string                 `json:"path" gorm:"not null"`
-	Status      CollectorStatus        `json:"status" gorm:"not null"`
+	ID          string                 `json:"id"`
+	Path        string                 `json:"path"`
+	Status      CollectorStatus        `json:"status"`
 	Error       *string                `json:"error,omitempty"`
-	Name        string                 `json:"name" gorm:"not null;default:''"`
-	Version     string                 `json:"version" gorm:"not null;default:''"`
-	Description contract.LocalizedText `json:"description,omitempty" gorm:"type:jsonb;serializer:json"`
+	Name        string                 `json:"name"`
+	Version     string                 `json:"version"`
+	Description contract.LocalizedText `json:"description,omitempty"`
 	// SettingsSchema is the settings list of the collector's last valid
 	// describe output.
-	SettingsSchema []contract.SettingSpec `json:"settingsSchema" gorm:"type:jsonb;serializer:json;not null;default:'[]'"`
+	SettingsSchema []contract.SettingSpec `json:"settingsSchema"`
 	// Settings holds the configured values by setting key, secrets included,
 	// so it is never serialized as is; the API renders it with secrets masked.
-	Settings map[string]json.RawMessage `json:"-" gorm:"type:jsonb;serializer:json;not null;default:'{}'"`
+	Settings map[string]json.RawMessage `json:"-"`
 	// Schedule is the cron expression that starts runs, empty for none; see
 	// ParseSchedule.
-	Schedule string `json:"schedule" gorm:"not null;default:''"`
+	Schedule string `json:"schedule"`
 	// ScheduledUntil is when the schedule was last set or last started a run:
 	// the next run is due at the schedule's first time after it.
 	ScheduledUntil *time.Time `json:"-"`
-	DiscoveredAt   time.Time  `json:"discoveredAt" gorm:"not null"`
-	UpdatedAt      time.Time  `json:"updatedAt" gorm:"not null"`
-
-	// The fields below are never loaded; they declare the foreign keys from
-	// the rows a collector owns. Deleting a collector turns its rows into
-	// manual ones and removes its runs.
-	Streets      []Street       `json:"-" gorm:"foreignKey:CollectorID;constraint:OnDelete:SET NULL"`
-	HouseNumbers []HouseNumber  `json:"-" gorm:"foreignKey:CollectorID;constraint:OnDelete:SET NULL"`
-	GeoObjects   []GeoObject    `json:"-" gorm:"foreignKey:CollectorID;constraint:OnDelete:SET NULL"`
-	Runs         []CollectorRun `json:"-" gorm:"constraint:OnDelete:CASCADE"`
+	DiscoveredAt   time.Time  `json:"discoveredAt"`
+	UpdatedAt      time.Time  `json:"updatedAt"`
 }
 
 // RunStatus is the state of a collector run.
@@ -91,21 +83,21 @@ const (
 
 // CollectorRun is one execution of a collector and its outcome.
 type CollectorRun struct {
-	ID          uuid.UUID  `json:"id" gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
-	CollectorID string     `json:"collectorId" gorm:"not null"`
-	Status      RunStatus  `json:"status" gorm:"not null"`
+	ID          uuid.UUID  `json:"id"`
+	CollectorID string     `json:"collectorId"`
+	Status      RunStatus  `json:"status"`
 	Phase       *RunPhase  `json:"phase,omitempty"`
-	TriggeredBy string     `json:"triggeredBy" gorm:"not null"`
-	StartedAt   time.Time  `json:"startedAt" gorm:"not null"`
+	TriggeredBy string     `json:"triggeredBy"`
+	StartedAt   time.Time  `json:"startedAt"`
 	FinishedAt  *time.Time `json:"finishedAt,omitempty"`
 	ExitCode    *int       `json:"exitCode,omitempty"`
 	Error       *string    `json:"error,omitempty"`
-	Stats       *SyncStats `json:"stats,omitempty" gorm:"type:jsonb;serializer:json"`
+	Stats       *SyncStats `json:"stats,omitempty"`
 	// Issues lists the first MaxRunIssues entries of each kind; Stats holds
 	// the full counts.
-	Issues []SyncIssue `json:"issues,omitempty" gorm:"type:jsonb;serializer:json"`
+	Issues []SyncIssue `json:"issues,omitempty"`
 	// Log is the tail of the collector's stderr.
-	Log string `json:"log,omitempty" gorm:"not null;default:''"`
+	Log string `json:"log,omitempty"`
 }
 
 // EntityStats counts what a sync did to one kind of row.
@@ -170,14 +162,8 @@ type SyncIssue struct {
 	RowID  *uuid.UUID `json:"rowId,omitempty"`
 }
 
-// Column names shared by collectors and collector_runs.
-const (
-	columnStatus = "status"
-	columnError  = "error"
-)
-
 // collectorRunsActiveKey is the unique index that allows one running run per
-// collector, created by Migrate.
+// collector, created by the baseline migration.
 const collectorRunsActiveKey = "collector_runs_active_key"
 
 // MaxRunIssues caps the issues of each kind stored with a run.
@@ -196,14 +182,19 @@ var (
 	ErrInvalidSettings = errors.New("invalid settings")
 )
 
+// collectorColumns lists the columns of a Collector, for SELECT and
+// RETURNING.
+const collectorColumns = `id, path, status, error, name, version, description, settings_schema, settings,
+	schedule, scheduled_until, discovered_at, updated_at`
+
 // CollectorStore reads and writes collectors, their runs, and syncs their
 // output.
 type CollectorStore struct {
-	db *gorm.DB
+	db *pgxpool.Pool
 }
 
 // NewCollectorStore returns a CollectorStore backed by db.
-func NewCollectorStore(db *gorm.DB) *CollectorStore {
+func NewCollectorStore(db *pgxpool.Pool) *CollectorStore {
 	return &CollectorStore{db: db}
 }
 
@@ -223,63 +214,67 @@ type Discovered struct {
 func (cs *CollectorStore) SaveDiscovered(ctx context.Context, found []Discovered) error {
 	now := time.Now()
 
-	return cs.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	return pgx.BeginFunc(ctx, cs.db, func(tx pgx.Tx) error {
 		ids := make([]string, len(found))
 
 		for i, d := range found {
 			ids[i] = d.ID
-			c := Collector{ID: d.ID, Path: d.Path, Status: CollectorOK, DiscoveredAt: now, UpdatedAt: now}
-			columns := []string{"path", columnStatus, columnError, "updated_at"}
 
-			if d.Description == nil {
-				c.Status, c.Error = CollectorInvalid, &d.Error
-			} else {
-				c.Name, c.Version = d.Description.Name, d.Description.Version
-				c.Description = d.Description.Description
-				c.SettingsSchema = d.Description.Settings
-
-				columns = append(columns, "name", "version", "description", "settings_schema")
-			}
-
-			if c.SettingsSchema == nil {
-				c.SettingsSchema = []contract.SettingSpec{}
-			}
-
-			c.Settings = map[string]json.RawMessage{}
-
-			err := tx.Clauses(clause.OnConflict{
-				Columns:   []clause.Column{{Name: "id"}},
-				DoUpdates: clause.AssignmentColumns(columns),
-			}).Create(&c).Error
-			if err != nil {
+			if err := saveDiscovered(ctx, tx, d, now); err != nil {
 				return fmt.Errorf("save collector %s: %w", d.ID, err)
 			}
 		}
 
-		missing := tx.Model(&Collector{}).Where("status <> ?", CollectorMissing)
-		if len(ids) > 0 {
-			missing = missing.Where("id NOT IN ?", ids)
+		_, err := tx.Exec(ctx, `UPDATE collectors SET status = $1, error = NULL, updated_at = $2
+			WHERE status <> $1 AND NOT (id = ANY($3))`, CollectorMissing, now, ids)
+
+		return err
+	})
+}
+
+// saveDiscovered creates or updates the collector d. Only a valid
+// description replaces the stored metadata.
+func saveDiscovered(ctx context.Context, tx pgx.Tx, d Discovered, now time.Time) error {
+	c := Collector{ID: d.ID, Path: d.Path, Status: CollectorOK, SettingsSchema: []contract.SettingSpec{}}
+	updates := "path = EXCLUDED.path, status = EXCLUDED.status, error = EXCLUDED.error, updated_at = EXCLUDED.updated_at"
+
+	if d.Description == nil {
+		c.Status, c.Error = CollectorInvalid, &d.Error
+	} else {
+		c.Name, c.Version = d.Description.Name, d.Description.Version
+		c.Description = d.Description.Description
+
+		if d.Description.Settings != nil {
+			c.SettingsSchema = d.Description.Settings
 		}
 
-		return missing.Updates(map[string]any{columnStatus: CollectorMissing, columnError: nil, "updated_at": now}).Error
-	})
+		updates += `, name = EXCLUDED.name, version = EXCLUDED.version, description = EXCLUDED.description,
+			settings_schema = EXCLUDED.settings_schema`
+	}
+
+	_, err := tx.Exec(ctx, `INSERT INTO collectors
+		(id, path, status, error, name, version, description, settings_schema, settings, discovered_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, '{}', $9, $9)
+		ON CONFLICT (id) DO UPDATE SET `+updates,
+		c.ID, c.Path, c.Status, c.Error, c.Name, c.Version, c.Description, c.SettingsSchema, now)
+
+	return err
 }
 
 // List returns every collector, ordered by ID.
 func (cs *CollectorStore) List(ctx context.Context) ([]Collector, error) {
-	collectors := []Collector{}
-	err := cs.db.WithContext(ctx).Order("id").Find(&collectors).Error
-
-	return collectors, err
+	return queryAll[Collector](ctx, cs.db, "SELECT "+collectorColumns+" FROM collectors ORDER BY id")
 }
 
 // Get returns the collector with the given ID, or ErrNotFound.
 func (cs *CollectorStore) Get(ctx context.Context, id string) (Collector, error) {
-	var c Collector
+	return getCollector(ctx, cs.db, id, "")
+}
 
-	err := cs.db.WithContext(ctx).Take(&c, "id = ?", id).Error
-
-	return c, notFound(err)
+// getCollector returns the collector with the given ID, or ErrNotFound;
+// lock is appended to the query, such as "FOR UPDATE".
+func getCollector(ctx context.Context, q querier, id, lock string) (Collector, error) {
+	return queryOne[Collector](ctx, q, "SELECT "+collectorColumns+" FROM collectors WHERE id = $1 "+lock, id)
 }
 
 // SettingsInput replaces a collector's settings. Absent keys are unset,
@@ -294,10 +289,12 @@ type SettingsInput map[string]json.RawMessage
 func (cs *CollectorStore) UpdateSettings(ctx context.Context, id string, input SettingsInput) (Collector, error) {
 	var c Collector
 
-	err := cs.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		err := tx.Clauses(clause.Locking{Strength: clause.LockingStrengthUpdate}).Take(&c, "id = ?", id).Error
+	err := pgx.BeginFunc(ctx, cs.db, func(tx pgx.Tx) error {
+		var err error
+
+		c, err = getCollector(ctx, tx, id, "FOR UPDATE")
 		if err != nil {
-			return notFound(err)
+			return err
 		}
 
 		settings, err := MergeSettings(c.SettingsSchema, c.Settings, input)
@@ -307,7 +304,10 @@ func (cs *CollectorStore) UpdateSettings(ctx context.Context, id string, input S
 
 		c.Settings, c.UpdatedAt = settings, time.Now()
 
-		return tx.Model(&c).Select("settings", "updated_at").Updates(&c).Error
+		_, err = tx.Exec(ctx, "UPDATE collectors SET settings = $1, updated_at = $2 WHERE id = $3",
+			c.Settings, c.UpdatedAt, c.ID)
+
+		return err
 	})
 	if err != nil {
 		return Collector{}, err
@@ -378,33 +378,36 @@ func isJSONNull(v json.RawMessage) bool {
 // released rather than deleted. It returns ErrNotFound, ErrCollectorAvailable
 // for a collector that can still run, and ErrRunActive while it runs.
 func (cs *CollectorStore) Delete(ctx context.Context, id string, deleteData bool) error {
-	return cs.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var c Collector
-
-		err := tx.Clauses(clause.Locking{Strength: clause.LockingStrengthUpdate}).Take(&c, "id = ?", id).Error
+	return pgx.BeginFunc(ctx, cs.db, func(tx pgx.Tx) error {
+		c, err := getCollector(ctx, tx, id, "FOR UPDATE")
 		if err != nil {
-			return notFound(err)
+			return err
 		}
 
 		if c.Status == CollectorOK {
 			return ErrCollectorAvailable
 		}
 
-		var running int64
-		if err := tx.Model(&CollectorRun{}).Where("collector_id = ? AND status = ?", id, RunRunning).Count(&running).Error; err != nil {
+		var running bool
+
+		err = tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM collector_runs WHERE collector_id = $1 AND status = $2)",
+			id, RunRunning).Scan(&running)
+		if err != nil {
 			return err
 		}
 
-		if running > 0 {
+		if running {
 			return ErrRunActive
 		}
 
 		if deleteData {
-			if _, _, err := syncTx(tx, id, contract.Output{}, SyncOptions{}); err != nil {
+			if _, _, err := syncTx(ctx, tx, id, contract.Output{}, SyncOptions{}); err != nil {
 				return fmt.Errorf("delete data of collector %s: %w", id, err)
 			}
 		}
 
-		return tx.Delete(&Collector{}, "id = ?", id).Error
+		_, err = tx.Exec(ctx, "DELETE FROM collectors WHERE id = $1", id)
+
+		return err
 	})
 }

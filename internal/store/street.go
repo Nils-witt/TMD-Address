@@ -5,31 +5,24 @@ import (
 	"errors"
 
 	"github.com/google/uuid"
-	"gorm.io/gorm"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // Street is a named street within a district, city and country.
 type Street struct {
-	ID        uuid.UUID `json:"id" gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
-	City      string    `json:"city" gorm:"not null;uniqueIndex:streets_name_district_city_country_key,priority:3"`
-	District  string    `json:"district" gorm:"not null;uniqueIndex:streets_name_district_city_country_key,priority:2"`
-	Name      string    `json:"name" gorm:"not null;uniqueIndex:streets_name_district_city_country_key,priority:1"`
-	Country   string    `json:"country" gorm:"not null;uniqueIndex:streets_name_district_city_country_key,priority:4"`
-	Latitude  float64   `json:"latitude" gorm:"type:double precision;not null"`
-	Longitude float64   `json:"longitude" gorm:"type:double precision;not null"`
+	ID        uuid.UUID `json:"id"`
+	City      string    `json:"city"`
+	District  string    `json:"district"`
+	Name      string    `json:"name"`
+	Country   string    `json:"country"`
+	Latitude  float64   `json:"latitude"`
+	Longitude float64   `json:"longitude"`
 	// CollectorID, when set, names the collector that owns the street; only
 	// that collector's runs may change it.
-	CollectorID *string `json:"collectorId,omitempty" gorm:"index"`
+	CollectorID *string `json:"collectorId,omitempty"`
 	// ExternalID, when set, is the street's stable ID in its collector's
 	// source. Only collectors set it.
 	ExternalID *string `json:"externalId,omitempty"`
-
-	// HouseNumbers is never loaded; it only declares the foreign key from
-	// house_numbers so deleting a street cascades to its house numbers.
-	HouseNumbers []HouseNumber `json:"-" gorm:"constraint:OnDelete:CASCADE"`
-	// GeoObjects is never loaded; it declares the foreign key from
-	// geo_objects so deleting a street cascades to its geo objects.
-	GeoObjects []GeoObject `json:"-" gorm:"constraint:OnDelete:CASCADE"`
 }
 
 // Validate reports whether s has all required fields and valid coordinates.
@@ -53,30 +46,32 @@ func (s Street) Validate() error {
 // district, city and country is already stored.
 var ErrStreetAlreadyExists = errors.New("a street with this name, district, city and country already exists")
 
-// streetsExternalIDKey is the unique index on Street.ExternalID, created by
-// Migrate.
+// streetsExternalIDKey is the unique index on Street.ExternalID.
 const streetsExternalIDKey = "streets_external_id_key"
+
+// streetColumns lists the columns of a Street, for SELECT and RETURNING.
+const streetColumns = "id, city, district, name, country, latitude, longitude, collector_id, external_id"
 
 // StreetStore reads and writes streets.
 type StreetStore struct {
-	db *gorm.DB
+	db *pgxpool.Pool
 }
 
 // NewStreetStore returns a StreetStore backed by db.
-func NewStreetStore(db *gorm.DB) *StreetStore {
+func NewStreetStore(db *pgxpool.Pool) *StreetStore {
 	return &StreetStore{db: db}
 }
 
 // Create inserts s as a manual street and returns it with its generated ID.
 func (st *StreetStore) Create(ctx context.Context, s Street) (Street, error) {
-	s.CollectorID, s.ExternalID = nil, nil
-
-	err := st.db.WithContext(ctx).Create(&s).Error
-	if errors.Is(err, gorm.ErrDuplicatedKey) {
+	out, err := queryOne[Street](ctx, st.db, `INSERT INTO streets (city, district, name, country, latitude, longitude)
+		VALUES ($1, $2, $3, $4, $5, $6) RETURNING `+streetColumns,
+		s.City, s.District, s.Name, s.Country, s.Latitude, s.Longitude)
+	if isUniqueViolation(err) {
 		return Street{}, ErrStreetAlreadyExists
 	}
 
-	return s, err
+	return out, err
 }
 
 // StreetFilter narrows List results. Empty fields are ignored; Name matches
@@ -90,42 +85,36 @@ type StreetFilter struct {
 
 // List returns the streets matching filter, ordered by ID.
 func (st *StreetStore) List(ctx context.Context, filter StreetFilter) ([]Street, error) {
-	query := st.db.WithContext(ctx)
+	var c conds
 
 	if filter.City != "" {
-		query = query.Where("city ILIKE ?", filter.City)
+		c.add("city ILIKE " + c.arg(filter.City))
 	}
 
 	if filter.District != "" {
-		query = query.Where("district ILIKE ?", filter.District)
+		c.add("district ILIKE " + c.arg(filter.District))
 	}
 
 	if filter.Country != "" {
-		query = query.Where("country ILIKE ?", filter.Country)
+		c.add("country ILIKE " + c.arg(filter.Country))
 	}
 
 	if filter.Name != "" {
-		query = query.Where("name ILIKE ?", "%"+filter.Name+"%")
+		c.add("name ILIKE " + c.arg("%"+filter.Name+"%"))
 	}
 
-	streets := []Street{}
-	err := query.Order("id").Find(&streets).Error
-
-	return streets, err
+	return queryAll[Street](ctx, st.db, "SELECT "+streetColumns+" FROM streets"+c.where()+" ORDER BY id", c.args...)
 }
 
 // ListCities returns the distinct city names containing name, or all cities
 // if name is empty.
 func (st *StreetStore) ListCities(ctx context.Context, name string) ([]string, error) {
-	query := st.db.WithContext(ctx).Model(&Street{})
+	var c conds
 	if name != "" {
-		query = query.Where("city ILIKE ?", "%"+name+"%")
+		c.add("city ILIKE " + c.arg("%"+name+"%"))
 	}
 
-	cities := []string{}
-	err := query.Distinct("city").Order("city").Pluck("city", &cities).Error
-
-	return cities, err
+	return queryColumn[string](ctx, st.db, "SELECT DISTINCT city FROM streets"+c.where()+" ORDER BY city", c.args...)
 }
 
 // DistrictFilter narrows ListDistricts results. Empty fields are ignored.
@@ -142,29 +131,23 @@ type District struct {
 
 // ListDistricts returns the distinct districts matching filter.
 func (st *StreetStore) ListDistricts(ctx context.Context, filter DistrictFilter) ([]District, error) {
-	query := st.db.WithContext(ctx).Model(&Street{})
+	var c conds
 
 	if filter.Name != "" {
-		query = query.Where("district ILIKE ?", "%"+filter.Name+"%")
+		c.add("district ILIKE " + c.arg("%"+filter.Name+"%"))
 	}
 
 	if filter.City != "" {
-		query = query.Where("city ILIKE ?", filter.City)
+		c.add("city ILIKE " + c.arg(filter.City))
 	}
 
-	districts := []District{}
-	err := query.Distinct("district AS name", "city").Order("district, city").Scan(&districts).Error
-
-	return districts, err
+	return queryAll[District](ctx, st.db,
+		"SELECT DISTINCT district AS name, city FROM streets"+c.where()+" ORDER BY name, city", c.args...)
 }
 
 // Get returns the street with the given ID, or ErrNotFound.
 func (st *StreetStore) Get(ctx context.Context, id uuid.UUID) (Street, error) {
-	var s Street
-
-	err := st.db.WithContext(ctx).Take(&s, "id = ?", id).Error
-
-	return s, notFound(err)
+	return queryOne[Street](ctx, st.db, "SELECT "+streetColumns+" FROM streets WHERE id = $1", id)
 }
 
 // Update replaces the street with the given ID, except for its collector and
@@ -172,18 +155,21 @@ func (st *StreetStore) Get(ctx context.Context, id uuid.UUID) (Street, error) {
 // ErrOwnedByCollector if a collector owns it, or ErrStreetAlreadyExists on a
 // uniqueness conflict.
 func (st *StreetStore) Update(ctx context.Context, id uuid.UUID, s Street) (Street, error) {
-	s.ID = id
+	out, err := queryOne[Street](ctx, st.db, `UPDATE streets
+		SET city = $2, district = $3, name = $4, country = $5, latitude = $6, longitude = $7
+		WHERE id = $1 AND `+manualRow+` RETURNING `+streetColumns,
+		id, s.City, s.District, s.Name, s.Country, s.Latitude, s.Longitude)
 
-	err := updateRow(ctx, st.db, &s, collectorManagedColumns, gorm.ErrDuplicatedKey, ErrStreetAlreadyExists)
-	if errors.Is(err, ErrNotFound) {
-		err = refusal(st.db.WithContext(ctx), "street", nil, "streets", "id = ?", id)
-	}
-
-	if err != nil {
+	switch {
+	case isUniqueViolation(err):
+		return Street{}, ErrStreetAlreadyExists
+	case errors.Is(err, ErrNotFound):
+		return Street{}, refusal(ctx, st.db, "street", nil, "streets", "id = $1", id)
+	case err != nil:
 		return Street{}, err
 	}
 
-	return s, nil
+	return out, nil
 }
 
 // streetDependants are the rows deleting a street cascades to.
@@ -194,11 +180,9 @@ var streetDependants = []dependants{{"house_numbers", "street_id"}, {"geo_object
 // and an error matching ErrOwnedByCollector if a collector owns it or any of
 // those rows.
 func (st *StreetStore) Delete(ctx context.Context, id uuid.UUID) error {
-	db := st.db.WithContext(ctx)
-
-	err := requireOneRow(db.Where(manualRow).Where(streetWithoutOwnedRows).Delete(&Street{}, "id = ?", id))
+	err := execOne(ctx, st.db, "DELETE FROM streets WHERE id = $1 AND "+manualRow+" AND "+streetWithoutOwnedRows, id)
 	if errors.Is(err, ErrNotFound) {
-		return refusal(db, "street", streetDependants, "streets", "id = ?", id)
+		return refusal(ctx, st.db, "street", streetDependants, "streets", "id = $1", id)
 	}
 
 	return err

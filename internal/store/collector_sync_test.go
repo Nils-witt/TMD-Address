@@ -1,13 +1,14 @@
 package store
 
 import (
+	"context"
 	"fmt"
 	"hash/fnv"
 	"strings"
 	"testing"
 
 	"github.com/google/uuid"
-	"gorm.io/gorm"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"nilswitt.dev/tmd-address/internal/collector/contract"
 )
@@ -16,7 +17,7 @@ import (
 // parallel tests neither match each other's streets nor find each other's
 // house numbers as the nearest.
 type syncFixture struct {
-	db   *gorm.DB
+	db   *pgxpool.Pool
 	cs   *CollectorStore
 	id   string
 	city string
@@ -47,14 +48,12 @@ func newSyncFixture(t *testing.T) *syncFixture {
 func (f *syncFixture) addCollector(t *testing.T, id string) {
 	t.Helper()
 
-	if err := f.db.Create(&Collector{ID: id, Path: "/" + id, Status: CollectorOK}).Error; err != nil {
-		t.Fatal(err)
-	}
+	insertCollectorT(t, f.db, id, "/"+id)
 
 	t.Cleanup(func() {
 		// Deleting the collector releases what it owns; then remove that too.
-		f.db.Delete(&Collector{}, "id = ?", id)
-		f.db.Delete(&Street{}, "city = ?", f.city)
+		execT(t, f.db, "DELETE FROM collectors WHERE id = $1", id)
+		execT(t, f.db, "DELETE FROM streets WHERE city = $1", f.city)
 	})
 }
 
@@ -96,8 +95,8 @@ func (f *syncFixture) sync(t *testing.T, out contract.Output) (SyncStats, []Sync
 func (f *syncFixture) street(t *testing.T, name string) Street {
 	t.Helper()
 
-	var s Street
-	if err := f.db.Take(&s, "name = ? AND city = ?", name, f.city).Error; err != nil {
+	s, err := queryOne[Street](context.Background(), f.db, "SELECT "+streetColumns+" FROM streets WHERE name = $1 AND city = $2", name, f.city)
+	if err != nil {
 		t.Fatalf("street %s: %v", name, err)
 	}
 
@@ -107,10 +106,8 @@ func (f *syncFixture) street(t *testing.T, name string) Street {
 func (f *syncFixture) houseNumbers(t *testing.T, streetName string) []HouseNumber {
 	t.Helper()
 
-	var rows []HouseNumber
-
-	err := f.db.Joins("JOIN streets s ON s.id = house_numbers.street_id").
-		Where("s.name = ? AND s.city = ?", streetName, f.city).Order("number").Find(&rows).Error
+	rows, err := queryAll[HouseNumber](context.Background(), f.db, "SELECT "+houseNumberColumns+` FROM house_numbers
+		WHERE street_id IN (SELECT id FROM streets WHERE name = $1 AND city = $2) ORDER BY number`, streetName, f.city)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,8 +118,8 @@ func (f *syncFixture) houseNumbers(t *testing.T, streetName string) []HouseNumbe
 func (f *syncFixture) geoObjects(t *testing.T) []GeoObject {
 	t.Helper()
 
-	var rows []GeoObject
-	if err := f.db.Where("group_name LIKE ?", "%"+f.id).Order("name").Find(&rows).Error; err != nil {
+	rows, err := queryAll[GeoObject](context.Background(), f.db, "SELECT "+geoObjectColumns+" FROM geo_objects WHERE group_name LIKE $1 ORDER BY name", "%"+f.id)
+	if err != nil {
 		t.Fatal(err)
 	}
 
@@ -489,9 +486,8 @@ func TestSync_FailureAppliesNothing(t *testing.T) {
 		t.Fatal("Sync succeeded for an unknown collector")
 	}
 
-	var count int64
-	if err := f.db.Model(&Street{}).Where("city = ?", f.city).Count(&count).Error; err != nil || count != 0 {
-		t.Errorf("streets after failed sync = %d (%v), want 0", count, err)
+	if count := countT(t, f.db, "SELECT count(*) FROM streets WHERE city = $1", f.city); count != 0 {
+		t.Errorf("streets after failed sync = %d, want 0", count)
 	}
 }
 
@@ -531,13 +527,11 @@ func BenchmarkSync_Unchanged(b *testing.B) {
 	cs := NewCollectorStore(db)
 	id := "bench-" + uuid.NewString()
 
-	if err := db.Create(&Collector{ID: id, Path: "/bench", Status: CollectorOK}).Error; err != nil {
-		b.Fatal(err)
-	}
+	insertCollectorT(b, db, id, "/bench")
 
 	b.Cleanup(func() {
-		db.Exec("DELETE FROM streets WHERE collector_id = ?", id)
-		db.Delete(&Collector{}, "id = ?", id)
+		execT(b, db, "DELETE FROM streets WHERE collector_id = $1", id)
+		execT(b, db, "DELETE FROM collectors WHERE id = $1", id)
 	})
 
 	out := contract.Output{ContractVersion: contract.Version}

@@ -8,8 +8,6 @@ import (
 	"time"
 
 	"github.com/robfig/cron/v3"
-	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 )
 
 // TriggeredBySchedule is the CollectorRun.TriggeredBy of runs the schedule
@@ -85,33 +83,17 @@ func (cs *CollectorStore) UpdateSchedule(ctx context.Context, id, expr string) (
 		}
 	}
 
-	var c Collector
-
 	now := time.Now()
 
-	err := cs.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		res := tx.Model(&Collector{}).Where("id = ?", id).Updates(map[string]any{
-			"schedule": expr, "scheduled_until": now, "updated_at": now,
-		})
-		if err := requireOneRow(res); err != nil {
-			return err
-		}
-
-		return tx.Take(&c, "id = ?", id).Error
-	})
-	if err != nil {
-		return Collector{}, err
-	}
-
-	return c, nil
+	return queryOne[Collector](ctx, cs.db, `UPDATE collectors SET schedule = $1, scheduled_until = $2, updated_at = $2
+		WHERE id = $3 RETURNING `+collectorColumns, expr, now, id)
 }
 
 // DueScheduledRuns returns the collectors whose schedule has a run due at
 // now. Each is still to be claimed with ClaimScheduledRun.
 func (cs *CollectorStore) DueScheduledRuns(ctx context.Context, now time.Time) ([]Collector, error) {
-	var scheduled []Collector
-
-	err := cs.db.WithContext(ctx).Where("schedule <> ''").Order("id").Find(&scheduled).Error
+	scheduled, err := queryAll[Collector](ctx, cs.db,
+		"SELECT "+collectorColumns+" FROM collectors WHERE schedule <> '' ORDER BY id")
 	if err != nil {
 		return nil, err
 	}
@@ -132,13 +114,12 @@ func (cs *CollectorStore) DueScheduledRuns(ctx context.Context, now time.Time) (
 // or the schedule changed since c was read, so that each due run starts at
 // most once. Runs missed while no instance ran collapse into this one.
 func (cs *CollectorStore) ClaimScheduledRun(ctx context.Context, c Collector, now time.Time) (bool, error) {
-	res := cs.db.WithContext(ctx).Model(&Collector{}).
-		Where("id = ? AND schedule = ?", c.ID, c.Schedule).
-		Where(clause.Expr{SQL: "scheduled_until IS NOT DISTINCT FROM ?", Vars: []any{c.ScheduledUntil}}).
-		UpdateColumn("scheduled_until", now)
-	if res.Error != nil {
-		return false, fmt.Errorf("claim scheduled run of %s: %w", c.ID, res.Error)
+	tag, err := cs.db.Exec(ctx, `UPDATE collectors SET scheduled_until = $1
+		WHERE id = $2 AND schedule = $3 AND scheduled_until IS NOT DISTINCT FROM $4`,
+		now, c.ID, c.Schedule, c.ScheduledUntil)
+	if err != nil {
+		return false, fmt.Errorf("claim scheduled run of %s: %w", c.ID, err)
 	}
 
-	return res.RowsAffected == 1, nil
+	return tag.RowsAffected() == 1, nil
 }

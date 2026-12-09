@@ -1,14 +1,13 @@
 package store
 
 import (
-	"database/sql"
+	"context"
 	"errors"
 	"fmt"
 	"slices"
 	"strings"
 
 	"github.com/google/uuid"
-	"gorm.io/gorm"
 )
 
 // ErrOwnedByCollector is matched by the errors of writes refused because
@@ -65,33 +64,28 @@ type dependants struct {
 // changed nothing: ErrNotFound if there is no such row, an
 // OwnedByCollectorError if a collector owns it or, for a delete, rows in
 // deps that it would change. If none of these hold anymore, the row went
-// away or changed meanwhile, which also counts as not found.
-func refusal(tx *gorm.DB, what string, deps []dependants, table, cond string, args ...any) error {
-	var rows []struct {
-		ID          uuid.UUID
-		CollectorID sql.NullString
+// away or changed meanwhile, which also counts as not found. cond takes arg
+// as $1.
+func refusal(ctx context.Context, q querier, what string, deps []dependants, table, cond string, arg any) error {
+	var (
+		id          uuid.UUID
+		collectorID *string
+	)
+
+	err := q.QueryRow(ctx, "SELECT id, collector_id FROM "+table+" WHERE "+cond+" LIMIT 1", arg).Scan(&id, &collectorID)
+	if err != nil {
+		return notFound(err)
 	}
 
-	if err := tx.Table(table).Select("id", "collector_id").Where(cond, args...).Limit(1).Scan(&rows).Error; err != nil {
-		return err
-	}
-
-	if len(rows) == 0 {
-		return ErrNotFound
-	}
-
-	if rows[0].CollectorID.Valid {
-		return ownedBy([]string{rows[0].CollectorID.String}, "the "+what+" belongs to %s; only its runs can change it")
+	if collectorID != nil {
+		return ownedBy([]string{*collectorID}, "the "+what+" belongs to %s; only its runs can change it")
 	}
 
 	var owners []string
 
 	for _, d := range deps {
-		var found []string
-
-		err := tx.Table(d.table).Distinct("collector_id").
-			Where(d.column+" = ? AND collector_id IS NOT NULL", rows[0].ID).Order("collector_id").
-			Pluck("collector_id", &found).Error
+		found, err := queryColumn[string](ctx, q, "SELECT DISTINCT collector_id FROM "+d.table+
+			" WHERE "+d.column+" = $1 AND collector_id IS NOT NULL ORDER BY collector_id", id)
 		if err != nil {
 			return err
 		}

@@ -5,29 +5,24 @@ import (
 	"errors"
 
 	"github.com/google/uuid"
-	"gorm.io/gorm"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // HouseNumber is an addressable number on a street.
 type HouseNumber struct {
-	ID             uuid.UUID `json:"id" gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
-	StreetID       uuid.UUID `json:"streetId" gorm:"type:uuid;not null;index"`
-	Number         int       `json:"number" gorm:"type:integer;not null"`
+	ID             uuid.UUID `json:"id"`
+	StreetID       uuid.UUID `json:"streetId"`
+	Number         int       `json:"number"`
 	NumberAddition *string   `json:"numberAddition,omitempty"`
-	Postcode       string    `json:"postcode" gorm:"not null"`
-	Latitude       float64   `json:"latitude" gorm:"type:double precision;not null"`
-	Longitude      float64   `json:"longitude" gorm:"type:double precision;not null"`
+	Postcode       string    `json:"postcode"`
+	Latitude       float64   `json:"latitude"`
+	Longitude      float64   `json:"longitude"`
 	// CollectorID, when set, names the collector that owns the house number;
 	// only that collector's runs may change it.
-	CollectorID *string `json:"collectorId,omitempty" gorm:"index"`
+	CollectorID *string `json:"collectorId,omitempty"`
 	// ExternalID, when set, is the house number's stable ID in its
 	// collector's source. Only collectors set it.
 	ExternalID *string `json:"externalId,omitempty"`
-
-	// GeoObjects is never loaded; it declares the foreign key from
-	// geo_objects so deleting a house number detaches its geo objects, which
-	// stay on the street.
-	GeoObjects []GeoObject `json:"-" gorm:"constraint:OnDelete:SET NULL"`
 }
 
 // Validate reports whether h has all required fields and valid coordinates.
@@ -65,19 +60,23 @@ var (
 	ErrHouseNumberAlreadyExists = errors.New("the street already has a house number with this number and addition")
 )
 
-// Names of the unique indexes on house_numbers, created by Migrate.
+// Names of the unique indexes on house_numbers.
 const (
 	houseNumbersStreetNumberKey = "house_numbers_street_number_key"
 	houseNumbersExternalIDKey   = "house_numbers_external_id_key"
 )
 
+// houseNumberColumns lists the columns of a HouseNumber, for SELECT and
+// RETURNING.
+const houseNumberColumns = "id, street_id, number, number_addition, postcode, latitude, longitude, collector_id, external_id"
+
 // houseNumberWriteError maps a constraint violation from writing a house
 // number to the matching domain error and returns other errors unchanged.
 func houseNumberWriteError(err error) error {
 	switch {
-	case errors.Is(err, gorm.ErrForeignKeyViolated):
+	case isForeignKeyViolation(err):
 		return ErrStreetNotFound
-	case errors.Is(err, gorm.ErrDuplicatedKey):
+	case isUniqueViolation(err):
 		return ErrHouseNumberAlreadyExists
 	}
 
@@ -86,11 +85,11 @@ func houseNumberWriteError(err error) error {
 
 // HouseNumberStore reads and writes house numbers.
 type HouseNumberStore struct {
-	db *gorm.DB
+	db *pgxpool.Pool
 }
 
 // NewHouseNumberStore returns a HouseNumberStore backed by db.
-func NewHouseNumberStore(db *gorm.DB) *HouseNumberStore {
+func NewHouseNumberStore(db *pgxpool.Pool) *HouseNumberStore {
 	return &HouseNumberStore{db: db}
 }
 
@@ -98,13 +97,15 @@ func NewHouseNumberStore(db *gorm.DB) *HouseNumberStore {
 // generated ID. It returns ErrStreetNotFound if StreetID is unknown and
 // ErrHouseNumberAlreadyExists if the street already has h's number.
 func (st *HouseNumberStore) Create(ctx context.Context, h HouseNumber) (HouseNumber, error) {
-	h.CollectorID, h.ExternalID = nil, nil
-
-	if err := houseNumberWriteError(st.db.WithContext(ctx).Create(&h).Error); err != nil {
-		return HouseNumber{}, err
+	out, err := queryOne[HouseNumber](ctx, st.db, `INSERT INTO house_numbers
+		(street_id, number, number_addition, postcode, latitude, longitude)
+		VALUES ($1, $2, $3, $4, $5, $6) RETURNING `+houseNumberColumns,
+		h.StreetID, h.Number, h.NumberAddition, h.Postcode, h.Latitude, h.Longitude)
+	if err != nil {
+		return HouseNumber{}, houseNumberWriteError(err)
 	}
 
-	return h, nil
+	return out, nil
 }
 
 // HouseNumberFilter narrows List results. Nil and empty fields are ignored.
@@ -128,55 +129,49 @@ func (f HouseNumberFilter) hasStreetFields() bool {
 
 // List returns the house numbers matching filter, ordered by ID.
 func (st *HouseNumberStore) List(ctx context.Context, filter HouseNumberFilter) ([]HouseNumber, error) {
-	// Columns are qualified because the streets join below also has id
-	// columns.
-	query := st.db.WithContext(ctx).Model(&HouseNumber{}).Select("house_numbers.*")
+	var c conds
 
 	if filter.StreetID != nil {
-		query = query.Where("house_numbers.street_id = ?", *filter.StreetID)
+		c.add("h.street_id = " + c.arg(*filter.StreetID))
 	}
 
 	if filter.Number != nil {
-		query = query.Where("house_numbers.number = ?", *filter.Number)
+		c.add("h.number = " + c.arg(*filter.Number))
 	}
 
 	if filter.Postcode != "" {
-		query = query.Where("house_numbers.postcode ILIKE ?", filter.Postcode+"%")
-	}
-
-	if filter.hasStreetFields() {
-		query = query.Joins("JOIN streets ON streets.id = house_numbers.street_id")
+		c.add("h.postcode ILIKE " + c.arg(filter.Postcode+"%"))
 	}
 
 	if filter.StreetName != "" {
-		query = query.Where("streets.name ILIKE ?", "%"+filter.StreetName+"%")
+		c.add("s.name ILIKE " + c.arg("%"+filter.StreetName+"%"))
 	}
 
 	if filter.City != "" {
-		query = query.Where("streets.city ILIKE ?", filter.City)
+		c.add("s.city ILIKE " + c.arg(filter.City))
 	}
 
 	if filter.District != "" {
-		query = query.Where("streets.district ILIKE ?", filter.District)
+		c.add("s.district ILIKE " + c.arg(filter.District))
 	}
 
 	if filter.Country != "" {
-		query = query.Where("streets.country ILIKE ?", filter.Country)
+		c.add("s.country ILIKE " + c.arg(filter.Country))
 	}
 
-	houseNumbers := []HouseNumber{}
-	err := query.Order("house_numbers.id").Find(&houseNumbers).Error
+	join := ""
+	if filter.hasStreetFields() {
+		join = " JOIN streets s ON s.id = h.street_id"
+	}
 
-	return houseNumbers, err
+	return queryAll[HouseNumber](ctx, st.db, `SELECT h.id, h.street_id, h.number, h.number_addition, h.postcode,
+		h.latitude, h.longitude, h.collector_id, h.external_id
+		FROM house_numbers h`+join+c.where()+" ORDER BY h.id", c.args...)
 }
 
 // Get returns the house number with the given ID, or ErrNotFound.
 func (st *HouseNumberStore) Get(ctx context.Context, id uuid.UUID) (HouseNumber, error) {
-	var h HouseNumber
-
-	err := st.db.WithContext(ctx).Take(&h, "id = ?", id).Error
-
-	return h, notFound(err)
+	return queryOne[HouseNumber](ctx, st.db, "SELECT "+houseNumberColumns+" FROM house_numbers WHERE id = $1", id)
 }
 
 // Update replaces the house number with the given ID, except for its
@@ -184,18 +179,19 @@ func (st *HouseNumberStore) Get(ctx context.Context, id uuid.UUID) (HouseNumber,
 // error matching ErrOwnedByCollector if a collector owns it, and the same
 // errors as Create.
 func (st *HouseNumberStore) Update(ctx context.Context, id uuid.UUID, h HouseNumber) (HouseNumber, error) {
-	h.ID = id
-
-	err := updateRow(ctx, st.db, &h, collectorManagedColumns, gorm.ErrForeignKeyViolated, ErrStreetNotFound)
+	out, err := queryOne[HouseNumber](ctx, st.db, `UPDATE house_numbers
+		SET street_id = $2, number = $3, number_addition = $4, postcode = $5, latitude = $6, longitude = $7
+		WHERE id = $1 AND `+manualRow+` RETURNING `+houseNumberColumns,
+		id, h.StreetID, h.Number, h.NumberAddition, h.Postcode, h.Latitude, h.Longitude)
 	if errors.Is(err, ErrNotFound) {
-		err = refusal(st.db.WithContext(ctx), "house number", nil, "house_numbers", "id = ?", id)
+		err = refusal(ctx, st.db, "house number", nil, "house_numbers", "id = $1", id)
 	}
 
 	if err != nil {
 		return HouseNumber{}, houseNumberWriteError(err)
 	}
 
-	return h, nil
+	return out, nil
 }
 
 // Delete removes the house number with the given ID. It returns ErrNotFound
@@ -203,11 +199,11 @@ func (st *HouseNumberStore) Update(ctx context.Context, id uuid.UUID, h HouseNum
 // collector owns it or geo objects of one point to it, which the delete
 // would change.
 func (st *HouseNumberStore) Delete(ctx context.Context, id uuid.UUID) error {
-	db := st.db.WithContext(ctx)
-
-	err := requireOneRow(db.Where(manualRow).Where(houseNumberWithoutOwnedGeoObjects).Delete(&HouseNumber{}, "id = ?", id))
+	err := execOne(ctx, st.db,
+		"DELETE FROM house_numbers WHERE id = $1 AND "+manualRow+" AND "+houseNumberWithoutOwnedGeoObjects, id)
 	if errors.Is(err, ErrNotFound) {
-		return refusal(db, "house number", []dependants{{"geo_objects", "house_number_id"}}, "house_numbers", "id = ?", id)
+		return refusal(ctx, st.db, "house number", []dependants{{"geo_objects", "house_number_id"}},
+			"house_numbers", "id = $1", id)
 	}
 
 	return err

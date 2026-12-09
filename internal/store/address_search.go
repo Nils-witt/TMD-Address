@@ -2,12 +2,12 @@ package store
 
 import (
 	"context"
-	"database/sql"
 	"strconv"
 	"strings"
 	"unicode"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 )
 
 // AddressMatch is one result of HouseNumberStore.SearchAddresses: a street,
@@ -78,13 +78,9 @@ func (st *HouseNumberStore) SearchAddresses(ctx context.Context, q AddressQuery,
 		number = strconv.Itoa(*q.Number)
 	}
 
-	matches := []AddressMatch{}
-
-	err := st.db.WithContext(ctx).Raw(addressSearchQuery,
-		sql.Named("street", "%"+escapeLike(q.Street)+"%"),
-		sql.Named("number", number),
-		sql.Named("limit", limit),
-	).Scan(&matches).Error
-
-	return matches, err
+	return queryAll[AddressMatch](ctx, st.db, addressSearchQuery, pgx.NamedArgs{
+		"street": "%" + escapeLike(q.Street) + "%",
+		"number": number,
+		argLimit: limit,
+	})
 }

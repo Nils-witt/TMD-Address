@@ -2,25 +2,24 @@ package store
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
-	"gorm.io/gorm"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // TransferStore exports streets, house numbers and geo objects into an
 // Export document and imports them back, into this or another instance.
 type TransferStore struct {
-	db *gorm.DB
+	db *pgxpool.Pool
 }
 
 // NewTransferStore returns a TransferStore backed by db.
-func NewTransferStore(db *gorm.DB) *TransferStore {
+func NewTransferStore(db *pgxpool.Pool) *TransferStore {
 	return &TransferStore{db: db}
 }
 
@@ -38,18 +37,28 @@ func (ts *TransferStore) Export(ctx context.Context, filter SourceFilter) (Expor
 	)
 
 	q := filter.queries()
+	opts := pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}
 
-	err := ts.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := q.streets(tx).Order("country, city, district, name").Find(&streets).Error; err != nil {
+	err := pgx.BeginTxFunc(ctx, ts.db, opts, func(tx pgx.Tx) error {
+		var err error
+
+		streets, err = queryAll[Street](ctx, tx, "SELECT "+streetColumns+" FROM streets"+q.where(q.streetsCond())+
+			" ORDER BY country, city, district, name", q.args)
+		if err != nil {
 			return err
 		}
 
-		if err := q.houseNumbers(tx).Order("number, coalesce(number_addition, '')").Find(&houseNumbers).Error; err != nil {
+		houseNumbers, err = queryAll[HouseNumber](ctx, tx, "SELECT "+houseNumberColumns+" FROM house_numbers"+
+			q.where(q.houseNumberCond())+" ORDER BY number, coalesce(number_addition, '')", q.args)
+		if err != nil {
 			return err
 		}
 
-		return q.geoObjects(tx).Order("group_name, name").Find(&geoObjects).Error
-	}, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+		geoObjects, err = queryAll[GeoObject](ctx, tx, "SELECT "+geoObjectColumns+" FROM geo_objects"+
+			q.where(q.cond)+" ORDER BY group_name, name", q.args)
+
+		return err
+	})
 	if err != nil {
 		return Export{}, fmt.Errorf("read rows: %w", err)
 	}
@@ -64,13 +73,13 @@ type exportQueries struct {
 	// cond selects the rows the filter selects by their collector_id; it is
 	// empty for the zero filter.
 	cond string
-	args []any
+	args pgx.NamedArgs
 }
 
 func (f SourceFilter) queries() exportQueries {
 	var (
 		conds []string
-		q     exportQueries
+		q     = exportQueries{args: pgx.NamedArgs{}}
 	)
 
 	if f.Manual {
@@ -78,8 +87,8 @@ func (f SourceFilter) queries() exportQueries {
 	}
 
 	if len(f.Collectors) > 0 {
-		conds = append(conds, "collector_id IN ?")
-		q.args = append(q.args, f.Collectors)
+		conds = append(conds, "collector_id = ANY(@collectors)")
+		q.args["collectors"] = f.Collectors
 	}
 
 	if len(conds) > 0 {
@@ -89,43 +98,27 @@ func (f SourceFilter) queries() exportQueries {
 	return q
 }
 
-func (q exportQueries) geoObjects(tx *gorm.DB) *gorm.DB {
+// where returns " WHERE cond" for a filtered export, or nothing.
+func (q exportQueries) where(cond string) string {
 	if q.cond == "" {
-		return tx
+		return ""
 	}
 
-	return tx.Where(q.cond, q.args...)
+	return " WHERE " + cond
 }
 
 // houseNumberCond selects the house numbers the filter selects and those its
 // geo objects are at.
-func (q exportQueries) houseNumberCond() (string, []any) {
-	return q.cond + " OR id IN (SELECT house_number_id FROM geo_objects WHERE " + q.cond + ")", slices.Concat(q.args, q.args)
+func (q exportQueries) houseNumberCond() string {
+	return q.cond + " OR id IN (SELECT house_number_id FROM geo_objects WHERE " + q.cond + ")"
 }
 
-func (q exportQueries) houseNumbers(tx *gorm.DB) *gorm.DB {
-	if q.cond == "" {
-		return tx
-	}
-
-	cond, args := q.houseNumberCond()
-
-	return tx.Where(cond, args...)
-}
-
-// streets selects the streets the filter selects and those of its house
+// streetsCond selects the streets the filter selects and those of its house
 // numbers and geo objects.
-func (q exportQueries) streets(tx *gorm.DB) *gorm.DB {
-	if q.cond == "" {
-		return tx
-	}
-
-	hnCond, hnArgs := q.houseNumberCond()
-	cond := q.cond +
-		" OR id IN (SELECT street_id FROM house_numbers WHERE " + hnCond + ")" +
+func (q exportQueries) streetsCond() string {
+	return q.cond +
+		" OR id IN (SELECT street_id FROM house_numbers WHERE " + q.houseNumberCond() + ")" +
 		" OR id IN (SELECT street_id FROM geo_objects WHERE " + q.cond + ")"
-
-	return tx.Where(cond, slices.Concat(q.args, hnArgs, q.args)...)
 }
 
 // buildExport nests houseNumbers and geoObjects under their streets, keeping
@@ -242,8 +235,8 @@ func (ts *TransferStore) Import(ctx context.Context, doc Export, opts ImportOpti
 
 	var result ImportResult
 
-	err := ts.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		imp := &importer{tx: tx, mode: opts.Mode}
+	err := pgx.BeginFunc(ctx, ts.db, func(tx pgx.Tx) error {
+		imp := &importer{ctx: ctx, tx: tx, mode: opts.Mode}
 		if err := imp.run(doc); err != nil {
 			return err
 		}

@@ -2,12 +2,12 @@ package store
 
 import (
 	"context"
-	"database/sql"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 
-	"gorm.io/gorm"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // Bounds of the suggestions, chosen for an address form being typed into:
@@ -87,27 +87,27 @@ type GeoObjectSuggestion struct {
 // matches whose name starts with the typed text come first, and every list
 // is bounded.
 type SuggestStore struct {
-	db *gorm.DB
+	db *pgxpool.Pool
 }
 
 // NewSuggestStore returns a SuggestStore backed by db.
-func NewSuggestStore(db *gorm.DB) *SuggestStore {
+func NewSuggestStore(db *pgxpool.Pool) *SuggestStore {
 	return &SuggestStore{db: db}
 }
 
 // likeArgs are the patterns of a suggestion query: @contains and @prefix for
 // the typed name, @city and @district for exact (case-insensitive) matches,
 // empty when not filtering.
-func likeArgs(q SuggestQuery, limit int) []any {
+func likeArgs(q SuggestQuery, limit int) pgx.NamedArgs {
 	name := escapeLike(q.Name)
 
-	return []any{
-		sql.Named("contains", "%"+name+"%"),
-		sql.Named("prefix", name+"%"),
-		sql.Named("street", escapeLike(q.Street)),
-		sql.Named("city", escapeLike(q.City)),
-		sql.Named("district", escapeLike(q.District)),
-		sql.Named("limit", limit),
+	return pgx.NamedArgs{
+		"contains": "%" + name + "%",
+		"prefix":   name + "%",
+		"street":   escapeLike(q.Street),
+		"city":     escapeLike(q.City),
+		"district": escapeLike(q.District),
+		argLimit:   limit,
 	}
 }
 
@@ -125,14 +125,11 @@ LIMIT @limit`
 func (st *SuggestStore) Streets(ctx context.Context, q SuggestQuery) ([]StreetSuggestion, error) {
 	q = q.trimmed()
 
-	out := []StreetSuggestion{}
 	if utf8.RuneCountInString(q.Name) < MinSuggestQuery {
-		return out, nil
+		return []StreetSuggestion{}, nil
 	}
 
-	err := st.db.WithContext(ctx).Raw(suggestStreetsQuery, likeArgs(q, MaxSuggestions)...).Scan(&out).Error
-
-	return out, err
+	return queryAll[StreetSuggestion](ctx, st.db, suggestStreetsQuery, likeArgs(q, MaxSuggestions))
 }
 
 const suggestCitiesQuery = `
@@ -146,10 +143,7 @@ LIMIT @limit`
 // Cities suggests the cities whose name contains q.Name, every city while it
 // is empty.
 func (st *SuggestStore) Cities(ctx context.Context, q SuggestQuery) ([]string, error) {
-	out := []string{}
-	err := st.db.WithContext(ctx).Raw(suggestCitiesQuery, likeArgs(q.trimmed(), MaxSuggestions)...).Scan(&out).Error
-
-	return out, err
+	return queryColumn[string](ctx, st.db, suggestCitiesQuery, likeArgs(q.trimmed(), MaxSuggestions))
 }
 
 const suggestDistrictsQuery = `
@@ -164,10 +158,7 @@ LIMIT @limit`
 // Districts suggests the districts whose name contains q.Name, in q.City when
 // set.
 func (st *SuggestStore) Districts(ctx context.Context, q SuggestQuery) ([]District, error) {
-	out := []District{}
-	err := st.db.WithContext(ctx).Raw(suggestDistrictsQuery, likeArgs(q.trimmed(), MaxSuggestions)...).Scan(&out).Error
-
-	return out, err
+	return queryAll[District](ctx, st.db, suggestDistrictsQuery, likeArgs(q.trimmed(), MaxSuggestions))
 }
 
 // suggestHouseNumbersQuery matches the street name in full: a substring
@@ -218,10 +209,11 @@ func (st *SuggestStore) HouseNumbers(ctx context.Context, q SuggestQuery) ([]Hou
 		return out, nil
 	}
 
-	var rows []houseNumberRow
+	args := likeArgs(q, 0)
+	args["streets"] = maxStreetsForNumbers
 
-	args := append(likeArgs(q, 0), sql.Named("streets", maxStreetsForNumbers))
-	if err := st.db.WithContext(ctx).Raw(suggestHouseNumbersQuery, args...).Scan(&rows).Error; err != nil {
+	rows, err := queryAll[houseNumberRow](ctx, st.db, suggestHouseNumbersQuery, args)
+	if err != nil {
 		return nil, err
 	}
 
@@ -268,9 +260,9 @@ type geoObjectRow struct {
 	District        string
 	City            string
 	Country         string
-	HNumber         *int    `gorm:"column:h_number"`
-	HNumberAddition *string `gorm:"column:h_number_addition"`
-	HPostcode       *string `gorm:"column:h_postcode"`
+	HNumber         *int
+	HNumberAddition *string
+	HPostcode       *string
 }
 
 // GeoObjects suggests the geo objects whose name contains q.Name, on streets
@@ -284,8 +276,8 @@ func (st *SuggestStore) GeoObjects(ctx context.Context, q SuggestQuery) ([]GeoOb
 		return out, nil
 	}
 
-	var rows []geoObjectRow
-	if err := st.db.WithContext(ctx).Raw(suggestGeoObjectsQuery, likeArgs(q, MaxSuggestions)...).Scan(&rows).Error; err != nil {
+	rows, err := queryAll[geoObjectRow](ctx, st.db, suggestGeoObjectsQuery, likeArgs(q, MaxSuggestions))
+	if err != nil {
 		return nil, err
 	}
 

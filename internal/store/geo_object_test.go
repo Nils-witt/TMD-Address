@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
-	"gorm.io/gorm"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func TestGeoObject_Validate(t *testing.T) {
@@ -55,7 +55,7 @@ func TestGeoObject_Validate(t *testing.T) {
 // geoObjectFixture holds two streets, created for one test, and the IDs of
 // their house numbers.
 type geoObjectFixture struct {
-	db           *gorm.DB
+	db           *pgxpool.Pool
 	tag          string
 	streetA      uuid.UUID
 	streetB      uuid.UUID

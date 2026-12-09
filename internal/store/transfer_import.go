@@ -1,18 +1,13 @@
 package store
 
 import (
+	"context"
 	"errors"
 	"fmt"
-	"slices"
 
 	"github.com/google/uuid"
-	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
+	"github.com/jackc/pgx/v5"
 )
-
-// importLookupBatchSize caps the keys per lookup of stored rows, keeping each
-// statement well below PostgreSQL's limit of 65535 bind parameters.
-const importLookupBatchSize = 1000
 
 // ErrGeoObjectMatchedTwice is returned when two geo objects of an import
 // match the same stored one, one by external ID and the other by name.
@@ -20,7 +15,10 @@ var ErrGeoObjectMatchedTwice = errors.New("matches a stored geo object another g
 
 // importer is the state of one Import, inside its transaction.
 type importer struct {
-	tx     *gorm.DB
+	// ctx is the context of the Import, which runs as one call: the importer
+	// never outlives it.
+	ctx    context.Context //nolint:containedctx // see above
+	tx     pgx.Tx
 	mode   ImportMode
 	result ImportResult
 
@@ -35,7 +33,7 @@ type importer struct {
 // kind of row can refer to the stored IDs of the ones before.
 func (imp *importer) run(doc Export) error {
 	if err := imp.importStreets(doc.Streets); err != nil {
-		if errors.Is(err, gorm.ErrDuplicatedKey) {
+		if isUniqueViolation(err) {
 			// A street of the import was created concurrently.
 			err = ErrStreetAlreadyExists
 		}
@@ -56,7 +54,7 @@ func (imp *importer) run(doc Export) error {
 
 // apply counts a matched row and, if it differs and may be changed, writes
 // changes to it.
-func (imp *importer) apply(stats *ImportEntityStats, model any, id uuid.UUID, owner *string, changes map[string]any) error {
+func (imp *importer) apply(stats *ImportEntityStats, table string, id uuid.UUID, owner *string, changes map[string]any) error {
 	switch {
 	case len(changes) == 0:
 		stats.Unchanged++
@@ -68,14 +66,11 @@ func (imp *importer) apply(stats *ImportEntityStats, model any, id uuid.UUID, ow
 
 	stats.Updated++
 
-	return imp.tx.Model(model).Where("id = ?", id).Updates(changes).Error
+	return updateColumns(imp.ctx, imp.tx, table, id, changes)
 }
 
-// locked returns a query that locks the rows it reads until the import ends,
-// so a collector run can't take or change them meanwhile.
-func (imp *importer) locked() *gorm.DB {
-	return imp.tx.Clauses(clause.Locking{Strength: clause.LockingStrengthUpdate})
-}
+// The stored rows an import matches are read FOR UPDATE, locked until the
+// import ends, so a collector run can't take or change them meanwhile.
 
 func (imp *importer) importStreets(in []ExportStreet) error {
 	stored, err := imp.storedStreets(in)
@@ -104,7 +99,7 @@ func (imp *importer) importStreets(in []ExportStreet) error {
 		imp.streetIDs[i] = row.ID
 
 		changes := coordinateChanges(row.Latitude, row.Longitude, s.Latitude, s.Longitude)
-		if err := imp.apply(&imp.result.Streets, &Street{}, row.ID, row.CollectorID, changes); err != nil {
+		if err := imp.apply(&imp.result.Streets, "streets", row.ID, row.CollectorID, changes); err != nil {
 			return err
 		}
 	}
@@ -113,7 +108,7 @@ func (imp *importer) importStreets(in []ExportStreet) error {
 		return nil
 	}
 
-	if err := imp.tx.CreateInBatches(&created, insertBatchSize).Error; err != nil {
+	if err := copyStreets(imp.ctx, imp.tx, created); err != nil {
 		return err
 	}
 
@@ -129,20 +124,21 @@ func (imp *importer) importStreets(in []ExportStreet) error {
 func (imp *importer) storedStreets(in []ExportStreet) (map[streetKey]Street, error) {
 	stored := make(map[streetKey]Street, len(in))
 
-	for chunk := range slices.Chunk(in, importLookupBatchSize) {
-		keys := make([][]any, len(chunk))
-		for i, s := range chunk {
-			keys[i] = []any{s.Name, s.District, s.City, s.Country}
-		}
+	names, districts, cities, countries := make([]string, len(in)), make([]string, len(in)),
+		make([]string, len(in)), make([]string, len(in))
+	for i, s := range in {
+		names[i], districts[i], cities[i], countries[i] = s.Name, s.District, s.City, s.Country
+	}
 
-		var rows []Street
-		if err := imp.locked().Where("(name, district, city, country) IN ?", keys).Find(&rows).Error; err != nil {
-			return nil, err
-		}
+	rows, err := queryAll[Street](imp.ctx, imp.tx, "SELECT "+streetColumns+` FROM streets
+		WHERE (name, district, city, country) IN (SELECT * FROM unnest($1::text[], $2::text[], $3::text[], $4::text[]))
+		FOR UPDATE`, names, districts, cities, countries)
+	if err != nil {
+		return nil, err
+	}
 
-		for _, r := range rows {
-			stored[streetKey{r.Name, r.District, r.City, r.Country}] = r
-		}
+	for _, r := range rows {
+		stored[streetKey{r.Name, r.District, r.City, r.Country}] = r
 	}
 
 	return stored, nil
@@ -179,7 +175,7 @@ func (imp *importer) importHouseNumbers(in []ExportStreet) error {
 				changes["postcode"] = h.Postcode
 			}
 
-			if err := imp.apply(&imp.result.HouseNumbers, &HouseNumber{}, row.ID, row.CollectorID, changes); err != nil {
+			if err := imp.apply(&imp.result.HouseNumbers, "house_numbers", row.ID, row.CollectorID, changes); err != nil {
 				return err
 			}
 		}
@@ -189,7 +185,7 @@ func (imp *importer) importHouseNumbers(in []ExportStreet) error {
 		return nil
 	}
 
-	if err := imp.tx.CreateInBatches(&created, insertBatchSize).Error; err != nil {
+	if err := copyHouseNumbers(imp.ctx, imp.tx, created); err != nil {
 		return err
 	}
 
@@ -207,21 +203,20 @@ func (imp *importer) importHouseNumbers(in []ExportStreet) error {
 func (imp *importer) storedHouseNumbers() (map[uuid.UUID]map[houseNumberKey]HouseNumber, error) {
 	stored := make(map[uuid.UUID]map[houseNumberKey]HouseNumber, len(imp.streetIDs))
 
-	for chunk := range slices.Chunk(imp.streetIDs, importLookupBatchSize) {
-		var rows []HouseNumber
-		if err := imp.locked().Where("street_id IN ?", chunk).Find(&rows).Error; err != nil {
-			return nil, err
+	rows, err := queryAll[HouseNumber](imp.ctx, imp.tx, "SELECT "+houseNumberColumns+
+		" FROM house_numbers WHERE street_id = ANY($1) FOR UPDATE", imp.streetIDs)
+	if err != nil {
+		return nil, err
+	}
+
+	for _, r := range rows {
+		byKey := stored[r.StreetID]
+		if byKey == nil {
+			byKey = map[houseNumberKey]HouseNumber{}
+			stored[r.StreetID] = byKey
 		}
 
-		for _, r := range rows {
-			byKey := stored[r.StreetID]
-			if byKey == nil {
-				byKey = map[houseNumberKey]HouseNumber{}
-				stored[r.StreetID] = byKey
-			}
-
-			byKey[newHouseNumberKey(r.Number, r.NumberAddition)] = r
-		}
+		byKey[newHouseNumberKey(r.Number, r.NumberAddition)] = r
 	}
 
 	return stored, nil

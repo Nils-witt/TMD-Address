@@ -50,8 +50,8 @@ func streetKeyOf(st *Street) contract.StreetKey {
 // collector, updating it, or creates it. Streets owned by others are
 // conflicts, which skip the street with all its addresses.
 func (s *syncer) syncStreets(groups []*streetGroup) error {
-	var owned []Street
-	if err := s.tx.Where("collector_id = ?", s.collectorID).Find(&owned).Error; err != nil {
+	owned, err := queryAll[Street](s.ctx, s.tx, "SELECT "+streetColumns+" FROM streets WHERE collector_id = $1", s.collectorID)
+	if err != nil {
 		return err
 	}
 
@@ -113,11 +113,11 @@ func (s *syncer) loadForeignStreets(groups []*streetGroup) (*streetIndex, error)
 	}
 
 	var rows []Street
-	if err := findIn(s.tx, &rows, "(name, district, city, country)", keys, foreign, s.collectorID); err != nil {
+	if err := findIn(s.ctx, s.tx, &rows, "SELECT "+streetColumns+" FROM streets", "(name, district, city, country)", keys, foreign, s.collectorID); err != nil {
 		return nil, err
 	}
 
-	if err := findIn(s.tx, &rows, "external_id", externalIDs, foreign, s.collectorID); err != nil {
+	if err := findIn(s.ctx, s.tx, &rows, "SELECT "+streetColumns+" FROM streets", "external_id", externalIDs, foreign, s.collectorID); err != nil {
 		return nil, err
 	}
 
@@ -217,7 +217,7 @@ func (s *syncer) updateStreet(target *Street, g *streetGroup) error {
 		return nil
 	}
 
-	if err := s.tx.Model(&Street{}).Where("id = ?", target.ID).Updates(changes).Error; err != nil {
+	if err := updateColumns(s.ctx, s.tx, "streets", target.ID, changes); err != nil {
 		return err
 	}
 
@@ -245,7 +245,7 @@ func (s *syncer) insertStreets(groups []*streetGroup) error {
 		}
 	}
 
-	if err := s.tx.CreateInBatches(&rows, insertBatchSize).Error; err != nil {
+	if err := copyStreets(s.ctx, s.tx, rows); err != nil {
 		return err
 	}
 
@@ -303,12 +303,12 @@ func (s *syncer) removeStaleStreets() error {
 		}
 	}
 
-	if err := s.release(&Street{}, released); err != nil {
+	if err := s.release("streets", released); err != nil {
 		return err
 	}
 
 	s.stats.Streets.Released += len(released)
-	deleted, err := s.deleteIDs(&Street{}, deletable)
+	deleted, err := s.deleteIDs("streets", deletable)
 	s.stats.Streets.Deleted += deleted
 
 	return err

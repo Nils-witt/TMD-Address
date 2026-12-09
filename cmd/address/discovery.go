@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"gorm.io/gorm"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"nilswitt.dev/tmd-address/internal/config"
 	"nilswitt.dev/tmd-address/internal/store"
@@ -27,7 +27,7 @@ var errClientNotAllowed = errors.New("this service may not get a token here")
 // startDiscovery announces tmd-address on the broker at amqpURL and
 // answers the token requests of the allowed services, until ctx is done.
 // It does nothing without SERVICE_DISCOVERY_SECRET or AMQP_URL.
-func startDiscovery(ctx context.Context, db *gorm.DB, cfg config.Discovery, amqpURL string, build buildinfo.Info, host string) error {
+func startDiscovery(ctx context.Context, db *pgxpool.Pool, cfg config.Discovery, amqpURL string, build buildinfo.Info, host string) error {
 	if cfg.Secret == "" || amqpURL == "" {
 		return nil
 	}

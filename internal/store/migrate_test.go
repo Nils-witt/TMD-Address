@@ -1,20 +1,27 @@
 package store
 
 import (
+	"context"
+	_ "embed"
 	"errors"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/google/uuid"
-	"gorm.io/gorm"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// openIsolatedDB returns a connection whose tables live in a fresh schema of
-// the test database, dropped when the test ends. Unlike openBenchDB, it lets
-// a test break the schema, for example to plant rows an index would reject.
-func openIsolatedDB(t *testing.T) *gorm.DB {
+//go:embed testdata/schema_gorm.sql
+var gormSchema string
+
+// openIsolatedDB returns a pool whose tables live in a fresh, unmigrated
+// schema of the test database, dropped when the test ends. Unlike openBenchDB,
+// it lets a test break the schema or start from an old one.
+func openIsolatedDB(t *testing.T) *pgxpool.Pool {
 	t.Helper()
 
 	dsn := os.Getenv("ADDRESS_SERV_TEST_DSN")
@@ -31,14 +38,15 @@ func openIsolatedDB(t *testing.T) *gorm.DB {
 		t.Fatal(err)
 	}
 
-	t.Cleanup(func() { _ = Close(admin) })
+	t.Cleanup(admin.Close)
 
 	schema := "test_" + strings.ReplaceAll(uuid.NewString(), "-", "")
-	if err := admin.Exec("CREATE SCHEMA " + schema).Error; err != nil {
+	if _, err := admin.Exec(t.Context(), "CREATE SCHEMA "+schema); err != nil {
 		t.Fatal(err)
 	}
 
-	t.Cleanup(func() { _ = admin.Exec("DROP SCHEMA " + schema + " CASCADE").Error })
+	// The test's context is cancelled by the time cleanups run.
+	t.Cleanup(func() { _, _ = admin.Exec(context.Background(), "DROP SCHEMA "+schema+" CASCADE") })
 
 	u, err := url.Parse(dsn)
 	if err != nil {
@@ -54,7 +62,7 @@ func openIsolatedDB(t *testing.T) *gorm.DB {
 		t.Fatal(err)
 	}
 
-	t.Cleanup(func() { _ = Close(db) })
+	t.Cleanup(db.Close)
 
 	return db
 }
@@ -73,56 +81,113 @@ func TestMigrate_Idempotent(t *testing.T) {
 	for _, index := range []string{
 		houseNumbersStreetNumberKey, houseNumbersExternalIDKey, streetsExternalIDKey, collectorRunsActiveKey,
 	} {
-		var exists bool
-		if err := db.Raw(indexExistsQuery, index).Scan(&exists).Error; err != nil {
-			t.Fatal(err)
-		}
-
-		if !exists {
+		exists := countT(t, db, "SELECT count(*) FROM pg_indexes WHERE schemaname = current_schema() AND indexname = $1", index)
+		if exists != 1 {
 			t.Errorf("index %s missing after Migrate", index)
 		}
 	}
 }
 
-func TestMigrate_ReportsDuplicateHouseNumbers(t *testing.T) {
+// TestMigrate_Concurrently starts instances together, as replicas do: goose's
+// advisory lock must keep them from applying the baseline twice.
+func TestMigrate_Concurrently(t *testing.T) {
 	t.Parallel()
 
 	db := openIsolatedDB(t)
-	if err := Migrate(t.Context(), db); err != nil {
+
+	const instances = 4
+
+	var wg sync.WaitGroup
+
+	errs := make([]error, instances)
+
+	for i := range instances {
+		wg.Go(func() { errs[i] = Migrate(t.Context(), db) })
+	}
+
+	wg.Wait()
+
+	for i, err := range errs {
+		if err != nil {
+			t.Errorf("Migrate %d: %v", i, err)
+		}
+	}
+}
+
+// TestMigrate_AdoptsGormSchema migrates a database the last GORM release
+// left behind: the baseline must find everything in place and end with the
+// schema a fresh database gets.
+func TestMigrate_AdoptsGormSchema(t *testing.T) {
+	t.Parallel()
+
+	fresh := openIsolatedDB(t)
+	if err := Migrate(t.Context(), fresh); err != nil {
 		t.Fatal(err)
 	}
 
-	// Recreate a database from before the house-number key, holding the
-	// duplicates it would reject.
-	if err := db.Exec("DROP INDEX " + houseNumbersStreetNumberKey).Error; err != nil {
-		t.Fatal(err)
+	adopted := openIsolatedDB(t)
+	if _, err := adopted.Exec(t.Context(), gormSchema); err != nil {
+		t.Fatalf("load the GORM schema: %v", err)
 	}
 
-	results, err := NewBulkStore(db).Create(t.Context(), []BulkStreetInput{bulkStreet("Dup Street", 7)})
-	if err != nil {
-		t.Fatal(err)
+	for range 2 {
+		if err := Migrate(t.Context(), adopted); err != nil {
+			t.Fatal(err)
+		}
 	}
 
-	dup := results[0].HouseNumbers[0]
-	dup.ID = uuid.Nil
+	if diff := diffLines(describeSchema(t, fresh), describeSchema(t, adopted)); len(diff) > 0 {
+		t.Errorf("the adopted schema differs from a fresh one:\n%s", strings.Join(diff, "\n"))
+	}
+}
 
-	if err := db.Create(&dup).Error; err != nil {
-		t.Fatal(err)
+// describeSchema lists the columns, indexes and constraints of db's schema,
+// without its name, so two schemas compare.
+func describeSchema(t *testing.T, db *pgxpool.Pool) []string {
+	t.Helper()
+
+	queries := []string{
+		`SELECT format('column %s.%s %s nullable=%s default=%s', table_name, column_name, data_type, is_nullable,
+			coalesce(column_default, '-'))
+		FROM information_schema.columns WHERE table_schema = current_schema()`,
+		`SELECT format('index %s %s', indexname, replace(indexdef, current_schema() || '.', ''))
+		FROM pg_indexes WHERE schemaname = current_schema()`,
+		`SELECT format('constraint %s.%s %s', c.conrelid::regclass, c.conname, pg_get_constraintdef(c.oid))
+		FROM pg_constraint c WHERE c.connamespace = current_schema()::regnamespace`,
 	}
 
-	err = Migrate(t.Context(), db)
-	if err == nil || !strings.Contains(err.Error(), "house numbers must be unique per street") ||
-		!strings.Contains(err.Error(), "Dup Street 7") {
-		t.Fatalf("Migrate = %v, want it to report Dup Street 7", err)
+	var lines []string
+
+	for _, q := range queries {
+		got, err := queryColumn[string](t.Context(), db, q)
+		if err != nil {
+			t.Fatalf("describe schema: %v", err)
+		}
+
+		lines = append(lines, got...)
 	}
 
-	if err := db.Delete(&HouseNumber{}, "id = ?", dup.ID).Error; err != nil {
-		t.Fatal(err)
+	slices.Sort(lines)
+
+	return lines
+}
+
+func diffLines(want, got []string) []string {
+	var diff []string
+
+	for _, l := range want {
+		if !slices.Contains(got, l) {
+			diff = append(diff, "missing: "+l)
+		}
 	}
 
-	if err := Migrate(t.Context(), db); err != nil {
-		t.Fatalf("Migrate after removing the duplicate: %v", err)
+	for _, l := range got {
+		if !slices.Contains(want, l) {
+			diff = append(diff, "unexpected: "+l)
+		}
 	}
+
+	return diff
 }
 
 func TestHouseNumberStore_UniquePerStreet(t *testing.T) {

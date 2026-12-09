@@ -5,7 +5,8 @@ import (
 	"errors"
 	"fmt"
 
-	"gorm.io/gorm"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // BulkHouseNumberInput is a house number to create under a BulkStreetInput.
@@ -93,59 +94,63 @@ type BulkResult struct {
 
 // BulkStore creates streets and house numbers in batches.
 type BulkStore struct {
-	db *gorm.DB
+	db *pgxpool.Pool
 }
 
 // NewBulkStore returns a BulkStore backed by db.
-func NewBulkStore(db *gorm.DB) *BulkStore {
+func NewBulkStore(db *pgxpool.Pool) *BulkStore {
 	return &BulkStore{db: db}
 }
 
-// insertBatchSize caps the rows per multi-row INSERT, keeping each statement
-// well below PostgreSQL's limit of 65535 bind parameters.
-const insertBatchSize = 1000
+// errDuplicateStreet marks a batch that failed on the streets' unique key,
+// which duplicateStreetError then explains.
+var errDuplicateStreet = errors.New("duplicate street")
 
 // Create inserts every street and its house numbers in a single transaction:
 // either the whole batch is committed, or none of it is.
 //
-// Rows go in as multi-row INSERTs rather than one per street, so a request of
-// 200 streets costs a handful of round trips instead of ~400 (~128ms → ~44ms
-// against a local database; far more over a network).
+// Rows go in with COPY rather than one INSERT per street, so a request of 200
+// streets costs a handful of round trips instead of ~400.
 func (bs *BulkStore) Create(ctx context.Context, inputs []BulkStreetInput) ([]BulkResult, error) {
 	streets := make([]Street, len(inputs))
 	total := 0
 
 	for i, input := range inputs {
-		streets[i] = Street{City: input.City, District: input.District, Name: input.Name, Country: input.Country, Latitude: input.Latitude, Longitude: input.Longitude}
+		streets[i] = Street{
+			City: input.City, District: input.District, Name: input.Name, Country: input.Country,
+			Latitude: input.Latitude, Longitude: input.Longitude,
+		}
 		total += len(input.HouseNumbers)
 	}
 
 	houseNumbers := make([]HouseNumber, 0, total)
 
-	err := bs.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		// RETURNING yields the generated IDs in insertion order, filling in
-		// streets[i].ID for each input.
-		if err := tx.CreateInBatches(&streets, insertBatchSize).Error; err != nil {
+	err := pgx.BeginFunc(ctx, bs.db, func(tx pgx.Tx) error {
+		// copyStreets fills in streets[i].ID for each input.
+		if err := copyStreets(ctx, tx, streets); err != nil {
+			if isUniqueViolation(err) {
+				return errDuplicateStreet
+			}
+
 			return err
 		}
 
 		for i, input := range inputs {
 			for _, h := range input.HouseNumbers {
-				houseNumbers = append(houseNumbers, HouseNumber{StreetID: streets[i].ID, Number: h.Number, NumberAddition: h.NumberAddition, Postcode: h.Postcode, Latitude: h.Latitude, Longitude: h.Longitude})
+				houseNumbers = append(houseNumbers, HouseNumber{
+					StreetID: streets[i].ID, Number: h.Number, NumberAddition: h.NumberAddition, Postcode: h.Postcode,
+					Latitude: h.Latitude, Longitude: h.Longitude,
+				})
 			}
 		}
 
-		if len(houseNumbers) == 0 {
-			return nil
-		}
-
-		if err := tx.CreateInBatches(&houseNumbers, insertBatchSize).Error; err != nil {
+		if err := copyHouseNumbers(ctx, tx, houseNumbers); err != nil {
 			return fmt.Errorf("houseNumbers: %w", houseNumberWriteError(err))
 		}
 
 		return nil
 	})
-	if errors.Is(err, gorm.ErrDuplicatedKey) {
+	if errors.Is(err, errDuplicateStreet) {
 		return nil, bs.duplicateStreetError(ctx, streets)
 	}
 
@@ -174,15 +179,17 @@ type streetKey struct {
 // street of the batch. It runs only after a batch failed, so the happy path
 // pays no extra round trip for it.
 func (bs *BulkStore) duplicateStreetError(ctx context.Context, streets []Street) error {
-	keys := make([][]any, len(streets))
-	for i, s := range streets {
-		keys[i] = []any{s.Name, s.District, s.City, s.Country}
+	var names, districts, cities, countries []string
+
+	for _, s := range streets {
+		names, districts, cities = append(names, s.Name), append(districts, s.District), append(cities, s.City)
+		countries = append(countries, s.Country)
 	}
 
-	var stored []Street
-
-	err := bs.db.WithContext(ctx).Select("name", "district", "city", "country").
-		Where("(name, district, city, country) IN ?", keys).Find(&stored).Error
+	stored, err := queryAll[struct{ Name, District, City, Country string }](ctx, bs.db,
+		`SELECT name, district, city, country FROM streets WHERE (name, district, city, country) IN
+			(SELECT * FROM unnest($1::text[], $2::text[], $3::text[], $4::text[]))`,
+		names, districts, cities, countries)
 	if err != nil {
 		return ErrStreetAlreadyExists
 	}

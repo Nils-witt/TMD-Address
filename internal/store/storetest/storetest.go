@@ -3,13 +3,14 @@
 package storetest
 
 import (
+	"context"
 	"net/url"
 	"os"
 	"strings"
 	"testing"
 
 	"github.com/google/uuid"
-	"gorm.io/gorm"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"nilswitt.dev/tmd-address/internal/store"
 )
@@ -20,7 +21,7 @@ import (
 //
 // Tests need it when they touch rows they don't own: reloading collectors,
 // for one, marks every collector it doesn't find as missing.
-func OpenIsolated(tb testing.TB) *gorm.DB {
+func OpenIsolated(tb testing.TB) *pgxpool.Pool {
 	tb.Helper()
 
 	dsn := os.Getenv("ADDRESS_SERV_TEST_DSN")
@@ -33,7 +34,7 @@ func OpenIsolated(tb testing.TB) *gorm.DB {
 		tb.Fatal(err)
 	}
 
-	tb.Cleanup(func() { _ = store.Close(admin) })
+	tb.Cleanup(admin.Close)
 
 	// Creates the extensions in public, where the schema's search_path finds
 	// them, unless another test already has.
@@ -42,11 +43,12 @@ func OpenIsolated(tb testing.TB) *gorm.DB {
 	}
 
 	schema := "test_" + strings.ReplaceAll(uuid.NewString(), "-", "")
-	if err := admin.Exec("CREATE SCHEMA " + schema).Error; err != nil {
+	if _, err := admin.Exec(tb.Context(), "CREATE SCHEMA "+schema); err != nil {
 		tb.Fatal(err)
 	}
 
-	tb.Cleanup(func() { _ = admin.Exec("DROP SCHEMA " + schema + " CASCADE").Error })
+	// The test's context is cancelled by the time cleanups run.
+	tb.Cleanup(func() { _, _ = admin.Exec(context.Background(), "DROP SCHEMA "+schema+" CASCADE") })
 
 	u, err := url.Parse(dsn)
 	if err != nil {
@@ -62,7 +64,7 @@ func OpenIsolated(tb testing.TB) *gorm.DB {
 		tb.Fatal(err)
 	}
 
-	tb.Cleanup(func() { _ = store.Close(db) })
+	tb.Cleanup(db.Close)
 
 	if err := store.Migrate(tb.Context(), db); err != nil {
 		tb.Fatal(err)

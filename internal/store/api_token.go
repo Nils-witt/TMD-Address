@@ -10,7 +10,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"gorm.io/gorm"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // APITokenPrefix starts every API token, so the auth middleware can tell one
@@ -29,13 +30,13 @@ const lastUsedGranularity = time.Minute
 // other clients that can't sign in interactively. Only a SHA-256 hash of the
 // secret is stored; the secret itself is shown once, when it is created.
 type APIToken struct {
-	ID         uuid.UUID  `json:"id" gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
-	Name       string     `json:"name" gorm:"not null"`
-	OwnerSub   string     `json:"-" gorm:"not null;index"`
-	OwnerName  string     `json:"-" gorm:"not null"`
-	TokenHash  []byte     `json:"-" gorm:"not null;uniqueIndex"`
-	Prefix     string     `json:"prefix" gorm:"not null"`
-	CreatedAt  time.Time  `json:"createdAt" gorm:"not null"`
+	ID         uuid.UUID  `json:"id"`
+	Name       string     `json:"name"`
+	OwnerSub   string     `json:"-"`
+	OwnerName  string     `json:"-"`
+	TokenHash  []byte     `json:"-"`
+	Prefix     string     `json:"prefix"`
+	CreatedAt  time.Time  `json:"createdAt"`
 	ExpiresAt  *time.Time `json:"expiresAt"`
 	LastUsedAt *time.Time `json:"lastUsedAt"`
 }
@@ -48,13 +49,17 @@ func (t APIToken) Expired(now time.Time) bool {
 // ErrInvalidAPIToken is returned when a presented token is unknown or expired.
 var ErrInvalidAPIToken = errors.New("invalid or expired API token")
 
+// apiTokenColumns lists the columns of an APIToken, for SELECT and
+// RETURNING.
+const apiTokenColumns = "id, name, owner_sub, owner_name, token_hash, prefix, created_at, expires_at, last_used_at" //nolint:gosec // column names, not a credential
+
 // APITokenStore reads and writes API tokens.
 type APITokenStore struct {
-	db *gorm.DB
+	db *pgxpool.Pool
 }
 
 // NewAPITokenStore returns an APITokenStore backed by db.
-func NewAPITokenStore(db *gorm.DB) *APITokenStore {
+func NewAPITokenStore(db *pgxpool.Pool) *APITokenStore {
 	return &APITokenStore{db: db}
 }
 
@@ -76,25 +81,32 @@ func (st *APITokenStore) Create(ctx context.Context, ownerSub, ownerName, name s
 		ExpiresAt: expiresAt,
 	}
 
-	if err := st.db.WithContext(ctx).Create(&t).Error; err != nil {
+	t, err = insertAPIToken(ctx, st.db, t)
+	if err != nil {
 		return APIToken{}, "", err
 	}
 
 	return t, secret, nil
 }
 
+// insertAPIToken stores t and returns it with its generated ID.
+func insertAPIToken(ctx context.Context, q querier, t APIToken) (APIToken, error) {
+	return queryOne[APIToken](ctx, q, `INSERT INTO api_tokens
+		(name, owner_sub, owner_name, token_hash, prefix, created_at, expires_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING `+apiTokenColumns,
+		t.Name, t.OwnerSub, t.OwnerName, t.TokenHash, t.Prefix, t.CreatedAt, t.ExpiresAt)
+}
+
 // List returns the tokens of ownerSub, newest first.
 func (st *APITokenStore) List(ctx context.Context, ownerSub string) ([]APIToken, error) {
-	tokens := []APIToken{}
-	err := st.db.WithContext(ctx).Where("owner_sub = ?", ownerSub).Order("created_at DESC").Find(&tokens).Error
-
-	return tokens, err
+	return queryAll[APIToken](ctx, st.db,
+		"SELECT "+apiTokenColumns+" FROM api_tokens WHERE owner_sub = $1 ORDER BY created_at DESC", ownerSub)
 }
 
 // Delete removes the token with the given ID if it belongs to ownerSub. It
 // returns ErrNotFound otherwise, so one user can't probe another's token IDs.
 func (st *APITokenStore) Delete(ctx context.Context, ownerSub string, id uuid.UUID) error {
-	return requireOneRow(st.db.WithContext(ctx).Delete(&APIToken{}, "id = ? AND owner_sub = ?", id, ownerSub))
+	return execOne(ctx, st.db, "DELETE FROM api_tokens WHERE id = $1 AND owner_sub = $2", id, ownerSub)
 }
 
 // Authenticate returns the stored token matching secret, or
@@ -105,10 +117,9 @@ func (st *APITokenStore) Authenticate(ctx context.Context, secret string) (APITo
 		return APIToken{}, ErrInvalidAPIToken
 	}
 
-	var t APIToken
-
-	err := st.db.WithContext(ctx).Take(&t, "token_hash = ?", hashAPIToken(secret)).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
+	t, err := queryOne[APIToken](ctx, st.db, "SELECT "+apiTokenColumns+" FROM api_tokens WHERE token_hash = $1",
+		hashAPIToken(secret))
+	if errors.Is(err, ErrNotFound) {
 		return APIToken{}, ErrInvalidAPIToken
 	}
 
@@ -123,7 +134,7 @@ func (st *APITokenStore) Authenticate(ctx context.Context, secret string) (APITo
 
 	if t.LastUsedAt == nil || now.Sub(*t.LastUsedAt) >= lastUsedGranularity {
 		// Bookkeeping only: a failed write must not reject a valid token.
-		if err := st.db.WithContext(ctx).Model(&t).Update("last_used_at", now).Error; err == nil {
+		if _, err := st.db.Exec(ctx, "UPDATE api_tokens SET last_used_at = $1 WHERE id = $2", now, t.ID); err == nil {
 			t.LastUsedAt = &now
 		}
 	}
@@ -168,12 +179,14 @@ func (st *APITokenStore) ReplaceServiceToken(ctx context.Context, client, instan
 		t.ExpiresAt = &expires
 	}
 
-	err = st.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Delete(&APIToken{}, "owner_sub = ? AND name = ?", t.OwnerSub, t.Name).Error; err != nil {
+	err = pgx.BeginFunc(ctx, st.db, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "DELETE FROM api_tokens WHERE owner_sub = $1 AND name = $2", t.OwnerSub, t.Name); err != nil {
 			return err
 		}
 
-		return tx.Create(&t).Error
+		t, err = insertAPIToken(ctx, tx, t)
+
+		return err
 	})
 	if err != nil {
 		return APIToken{}, "", err

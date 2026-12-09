@@ -2,12 +2,12 @@ package store
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/google/uuid"
-	"gorm.io/gorm"
+	"github.com/jackc/pgx/v5"
 
 	"nilswitt.dev/tmd-address/internal/collector/contract"
 )
@@ -33,10 +33,10 @@ func (cs *CollectorStore) Sync(
 		issues []SyncIssue
 	)
 
-	err := cs.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := pgx.BeginFunc(ctx, cs.db, func(tx pgx.Tx) error {
 		var err error
 
-		stats, issues, err = syncTx(tx, collectorID, out, opts)
+		stats, issues, err = syncTx(ctx, tx, collectorID, out, opts)
 
 		return err
 	})
@@ -48,13 +48,15 @@ func (cs *CollectorStore) Sync(
 }
 
 // syncTx runs a sync inside tx.
-func syncTx(tx *gorm.DB, collectorID string, out contract.Output, opts SyncOptions) (SyncStats, []SyncIssue, error) {
+func syncTx(
+	ctx context.Context, tx pgx.Tx, collectorID string, out contract.Output, opts SyncOptions,
+) (SyncStats, []SyncIssue, error) {
 	// Serializes syncs of one collector, should two instances ever run it.
-	if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtext(?))", "collector:"+collectorID).Error; err != nil {
+	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtext($1))", "collector:"+collectorID); err != nil {
 		return SyncStats{}, nil, fmt.Errorf("lock collector: %w", err)
 	}
 
-	s := &syncer{tx: tx, collectorID: collectorID, opts: opts, issues: newIssueLog()}
+	s := &syncer{ctx: ctx, tx: tx, collectorID: collectorID, opts: opts, issues: newIssueLog()}
 	groups := s.planAddresses(out.Addresses)
 	geoObjects := s.planGeoObjects(out.GeoObjects)
 
@@ -79,7 +81,10 @@ func syncTx(tx *gorm.DB, collectorID string, out contract.Output, opts SyncOptio
 
 // syncer holds the state of one sync.
 type syncer struct {
-	tx          *gorm.DB
+	// ctx is the context of the sync, which runs as one call: the syncer
+	// never outlives it.
+	ctx         context.Context //nolint:containedctx // see above
+	tx          pgx.Tx
 	collectorID string
 	opts        SyncOptions
 	stats       SyncStats
@@ -115,25 +120,47 @@ func (l *issueLog) add(issue SyncIssue) {
 }
 
 // foreign is the SQL condition for rows not owned by the syncing collector,
-// manual ones included.
-const foreign = "collector_id IS DISTINCT FROM ?"
+// manual ones included; its one argument is the collector ID.
+const foreign = "collector_id IS DISTINCT FROM $1"
 
 // lookupBatchSize caps the values of one IN list. Street keys have four
 // columns, so a batch stays well below PostgreSQL's 65535 bind parameters.
 const lookupBatchSize = 1000
 
-// findIn appends to dst the rows whose column matches one of values and that
-// meet cond, if it isn't empty, querying in batches.
-func findIn[T any](tx *gorm.DB, dst *[]T, column string, values []any, cond string, args ...any) error {
+// findIn appends to dst the rows of query, a SELECT without WHERE, whose
+// column matches one of values and that meet cond, if it isn't empty,
+// querying in batches. A value is a []any for a column tuple such as
+// "(a, b)". The placeholders of cond are numbered from $1, for args.
+func findIn[T any](
+	ctx context.Context, tx pgx.Tx, dst *[]T, query, column string, values []any, cond string, args ...any,
+) error {
 	for batch := range slices.Chunk(values, lookupBatchSize) {
-		var rows []T
-
-		query := tx.Where(column+" IN ?", batch)
+		c := conds{args: slices.Clone(args)}
 		if cond != "" {
-			query = query.Where(cond, args...)
+			c.add(cond)
 		}
 
-		if err := query.Find(&rows).Error; err != nil {
+		list := make([]string, len(batch))
+
+		for i, v := range batch {
+			tuple, ok := v.([]any)
+			if !ok {
+				list[i] = c.arg(v)
+				continue
+			}
+
+			parts := make([]string, len(tuple))
+			for k, part := range tuple {
+				parts[k] = c.arg(part)
+			}
+
+			list[i] = "(" + strings.Join(parts, ", ") + ")"
+		}
+
+		c.add(column + " IN (" + strings.Join(list, ", ") + ")")
+
+		rows, err := queryAll[T](ctx, tx, query+c.where(), c.args...)
+		if err != nil {
 			return err
 		}
 
@@ -148,53 +175,45 @@ func findIn[T any](tx *gorm.DB, dst *[]T, column string, values []any, cond stri
 func (s *syncer) withForeignRows(ids []uuid.UUID, table, column string) (map[uuid.UUID]bool, error) {
 	held := map[uuid.UUID]bool{}
 
-	for batch := range slices.Chunk(ids, lookupBatchSize) {
-		var found []uuid.UUID
+	if len(ids) == 0 {
+		return held, nil
+	}
 
-		err := s.tx.Table(table).Distinct(column).
-			Where(column+" IN ?", batch).Where(foreign, s.collectorID).
-			Pluck(column, &found).Error
-		if err != nil {
-			return nil, err
-		}
+	found, err := queryColumn[uuid.UUID](s.ctx, s.tx, "SELECT DISTINCT "+column+" FROM "+table+
+		" WHERE "+foreign+" AND "+column+" = ANY($2)", s.collectorID, ids)
+	if err != nil {
+		return nil, err
+	}
 
-		for _, id := range found {
-			held[id] = true
-		}
+	for _, id := range found {
+		held[id] = true
 	}
 
 	return held, nil
 }
 
-// release turns the collector's rows of model with the given IDs into manual
+// release turns the collector's rows of table with the given IDs into manual
 // ones. Their external IDs go too: only collectors' rows have one.
-func (s *syncer) release(model any, ids []uuid.UUID) error {
-	for batch := range slices.Chunk(ids, lookupBatchSize) {
-		err := s.tx.Model(model).Where("id IN ?", batch).
-			Updates(map[string]any{"collector_id": nil, "external_id": nil}).Error
-		if err != nil {
-			return err
-		}
+func (s *syncer) release(table string, ids []uuid.UUID) error {
+	if len(ids) == 0 {
+		return nil
 	}
 
-	return nil
+	_, err := s.tx.Exec(s.ctx, "UPDATE "+table+" SET collector_id = NULL, external_id = NULL WHERE id = ANY($1)", ids)
+
+	return err
 }
 
-// deleteIDs deletes the rows of model with the given IDs and returns how many
+// deleteIDs deletes the rows of table with the given IDs and returns how many
 // it deleted.
-func (s *syncer) deleteIDs(model any, ids []uuid.UUID) (int, error) {
-	var deleted int64
-
-	for batch := range slices.Chunk(ids, lookupBatchSize) {
-		res := s.tx.Where("id IN ?", batch).Delete(model)
-		if res.Error != nil {
-			return int(deleted), res.Error
-		}
-
-		deleted += res.RowsAffected
+func (s *syncer) deleteIDs(table string, ids []uuid.UUID) (int, error) {
+	if len(ids) == 0 {
+		return 0, nil
 	}
 
-	return int(deleted), nil
+	tag, err := s.tx.Exec(s.ctx, "DELETE FROM "+table+" WHERE id = ANY($1)", ids)
+
+	return int(tag.RowsAffected()), err
 }
 
 // ownerName describes who owns a row with the given collector ID.
@@ -208,18 +227,16 @@ func ownerName(collectorID *string) string {
 
 // nearestHouseNumber returns the house number closest to lat and lon if it
 // lies within maxMeters.
-func nearestHouseNumber(tx *gorm.DB, lat, lon, maxMeters float64) (*HouseNumber, error) {
-	var rows []struct {
+func nearestHouseNumber(ctx context.Context, tx pgx.Tx, lat, lon, maxMeters float64) (*HouseNumber, error) {
+	rows, err := queryAll[struct {
 		ID       uuid.UUID
 		StreetID uuid.UUID
 		Distance float64
-	}
-
-	err := tx.Raw(`SELECT h.id, h.street_id,
+	}](ctx, tx, `SELECT h.id, h.street_id,
 			earth_distance(ll_to_earth(h.latitude, h.longitude), ll_to_earth(@lat, @lon)) AS distance
 		FROM house_numbers h
 		ORDER BY ll_to_earth(h.latitude, h.longitude) <-> ll_to_earth(@lat, @lon)
-		LIMIT 1`, sql.Named("lat", lat), sql.Named("lon", lon)).Scan(&rows).Error
+		LIMIT 1`, pgx.NamedArgs{"lat": lat, "lon": lon})
 	if err != nil || len(rows) == 0 || rows[0].Distance > maxMeters {
 		return nil, err
 	}

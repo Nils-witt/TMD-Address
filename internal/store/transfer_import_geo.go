@@ -2,7 +2,6 @@ package store
 
 import (
 	"fmt"
-	"slices"
 
 	"github.com/google/uuid"
 )
@@ -58,7 +57,7 @@ func (imp *importer) importGeoObjects(in []ExportStreet) error {
 
 			matched[old.ID] = true
 
-			if err := imp.apply(&imp.result.GeoObjects, &GeoObject{}, old.ID, old.CollectorID, geoObjectChanges(*old, row)); err != nil {
+			if err := imp.apply(&imp.result.GeoObjects, "geo_objects", old.ID, old.CollectorID, geoObjectChanges(*old, row)); err != nil {
 				return err
 			}
 		}
@@ -68,7 +67,7 @@ func (imp *importer) importGeoObjects(in []ExportStreet) error {
 		return nil
 	}
 
-	if err := imp.tx.CreateInBatches(&created, insertBatchSize).Error; err != nil {
+	if err := copyGeoObjects(imp.ctx, imp.tx, created); err != nil {
 		return err
 	}
 
@@ -120,10 +119,7 @@ func equalPtr[T comparable](a, b *T) bool {
 // storedGeoObjects looks up the stored geo objects with the external IDs and
 // the group and name pairs of the imported ones.
 func (imp *importer) storedGeoObjects(in []ExportStreet) (storedGeoObjects, error) {
-	var (
-		externalIDs []string
-		names       [][]any
-	)
+	externalIDs, groups, names := []string{}, []string{}, []string{}
 
 	for _, s := range in {
 		for _, g := range s.GeoObjects {
@@ -131,7 +127,7 @@ func (imp *importer) storedGeoObjects(in []ExportStreet) (storedGeoObjects, erro
 				externalIDs = append(externalIDs, *g.ExternalID)
 			}
 
-			names = append(names, []any{g.Group, g.Name})
+			groups, names = append(groups, g.Group), append(names, g.Name)
 		}
 	}
 
@@ -154,23 +150,14 @@ func (imp *importer) storedGeoObjects(in []ExportStreet) (storedGeoObjects, erro
 		}
 	}
 
-	for chunk := range slices.Chunk(externalIDs, importLookupBatchSize) {
-		var rows []GeoObject
-		if err := imp.locked().Where("external_id IN ?", chunk).Find(&rows).Error; err != nil {
-			return stored, err
-		}
-
-		add(rows)
+	rows, err := queryAll[GeoObject](imp.ctx, imp.tx, "SELECT "+geoObjectColumns+` FROM geo_objects
+		WHERE external_id = ANY($1) OR (group_name, name) IN (SELECT * FROM unnest($2::text[], $3::text[]))
+		ORDER BY id FOR UPDATE`, externalIDs, groups, names)
+	if err != nil {
+		return stored, err
 	}
 
-	for chunk := range slices.Chunk(names, importLookupBatchSize) {
-		var rows []GeoObject
-		if err := imp.locked().Where("(group_name, name) IN ?", chunk).Find(&rows).Error; err != nil {
-			return stored, err
-		}
-
-		add(rows)
-	}
+	add(rows)
 
 	return stored, nil
 }

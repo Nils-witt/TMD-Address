@@ -77,7 +77,7 @@ func exportCopy(t *testing.T, f ownershipFixture) Export {
 		}
 	}
 
-	t.Cleanup(func() { f.db.Delete(&Street{}, "city = ?", city) })
+	t.Cleanup(func() { execT(t, f.db, "DELETE FROM streets WHERE city = $1", city) })
 
 	return doc
 }
@@ -107,9 +107,8 @@ func TestTransferImport_CreatesThenMatches(t *testing.T) {
 	wantImportStats(t, "dry run house numbers", dry.HouseNumbers, ImportEntityStats{Created: 2})
 	wantImportStats(t, "dry run geo objects", dry.GeoObjects, ImportEntityStats{Created: 2})
 
-	var count int64
-	if err := f.db.Model(&Street{}).Where("city = ?", city).Count(&count).Error; err != nil || count != 0 {
-		t.Fatalf("a dry run left %d streets (err %v)", count, err)
+	if count := countT(t, f.db, "SELECT count(*) FROM streets WHERE city = $1", city); count != 0 {
+		t.Fatalf("a dry run left %d streets", count)
 	}
 
 	created, err := ts.Import(t.Context(), doc, ImportOptions{})
@@ -122,9 +121,8 @@ func TestTransferImport_CreatesThenMatches(t *testing.T) {
 	}
 
 	// Imported rows are manual, whoever owned them before.
-	var owned int64
-	if err := f.db.Model(&Street{}).Where("city = ? AND collector_id IS NOT NULL", city).Count(&owned).Error; err != nil || owned != 0 {
-		t.Errorf("%d imported streets have a collector (err %v)", owned, err)
+	if owned := countT(t, f.db, "SELECT count(*) FROM streets WHERE city = $1 AND collector_id IS NOT NULL", city); owned != 0 {
+		t.Errorf("%d imported streets have a collector", owned)
 	}
 
 	again, err := ts.Import(t.Context(), doc, ImportOptions{})
@@ -155,10 +153,8 @@ func TestTransferImport_CreatesThenMatches(t *testing.T) {
 	wantImportStats(t, "updated house numbers", updated.HouseNumbers, ImportEntityStats{Unchanged: 1, Updated: 1})
 	wantImportStats(t, "updated geo objects", updated.GeoObjects, ImportEntityStats{Unchanged: 1, Updated: 1})
 
-	var h HouseNumber
-
-	err = f.db.Joins("JOIN streets s ON s.id = house_numbers.street_id").
-		Where("s.city = ? AND s.name = ?", city, doc.Streets[0].Name).Take(&h).Error
+	h, err := queryOne[HouseNumber](t.Context(), f.db, "SELECT "+houseNumberColumns+` FROM house_numbers
+		WHERE street_id IN (SELECT id FROM streets WHERE city = $1 AND name = $2) LIMIT 1`, city, doc.Streets[0].Name)
 	if err != nil || h.Postcode != "99999" {
 		t.Errorf("updated house number = %+v (err %v), want postcode 99999", h, err)
 	}

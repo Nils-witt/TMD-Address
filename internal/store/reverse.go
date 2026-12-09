@@ -2,9 +2,9 @@ package store
 
 import (
 	"context"
-	"database/sql"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 )
 
 // NearbyHouseNumber is a house number with its street and its distance from
@@ -16,25 +16,24 @@ type NearbyHouseNumber struct {
 	DistanceMeters float64 `json:"distanceMeters"`
 }
 
-// streetColumns are the street columns of a nearest-neighbour query,
+// joinedStreet holds the street columns of a nearest-neighbour query,
 // prefixed with s_ because the joined tables share column names. Row structs
-// hold them in an exported field tagged embedded: GORM skips unexported
-// fields, including anonymously embedded unexported types.
-type streetColumns struct {
-	SID        uuid.UUID `gorm:"column:s_id"`
-	SCity      string    `gorm:"column:s_city"`
-	SDistrict  string    `gorm:"column:s_district"`
-	SName      string    `gorm:"column:s_name"`
-	SCountry   string    `gorm:"column:s_country"`
-	SLatitude  float64   `gorm:"column:s_latitude"`
-	SLongitude float64   `gorm:"column:s_longitude"`
+// embed it, so pgx scans its fields like their own.
+type joinedStreet struct {
+	SID        uuid.UUID
+	SCity      string
+	SDistrict  string
+	SName      string
+	SCountry   string
+	SLatitude  float64
+	SLongitude float64
 }
 
-// streetSelect selects streetColumns from a streets table aliased s.
+// streetSelect selects joinedStreet from a streets table aliased s.
 const streetSelect = `s.id AS s_id, s.city AS s_city, s.district AS s_district, s.name AS s_name,
        s.country AS s_country, s.latitude AS s_latitude, s.longitude AS s_longitude`
 
-func (c streetColumns) street() Street {
+func (c joinedStreet) street() Street {
 	return Street{
 		ID:        c.SID,
 		City:      c.SCity,
@@ -55,8 +54,8 @@ type nearbyRow struct {
 	Postcode       string
 	Latitude       float64
 	Longitude      float64
-	StreetCols     streetColumns `gorm:"embedded"`
-	Distance       float64
+	joinedStreet
+	Distance float64
 }
 
 // nearestQuery orders by <->, the straight-line distance between points on
@@ -74,11 +73,7 @@ LIMIT @limit`
 // Nearest returns the limit house numbers closest to the point at lat and
 // lon, nearest first, each with its street.
 func (st *HouseNumberStore) Nearest(ctx context.Context, lat, lon float64, limit int) ([]NearbyHouseNumber, error) {
-	var rows []nearbyRow
-
-	err := st.db.WithContext(ctx).Raw(nearestQuery,
-		sql.Named("lat", lat), sql.Named("lon", lon), sql.Named("limit", limit),
-	).Scan(&rows).Error
+	rows, err := queryAll[nearbyRow](ctx, st.db, nearestQuery, pgx.NamedArgs{"lat": lat, "lon": lon, argLimit: limit})
 	if err != nil {
 		return nil, err
 	}
@@ -95,7 +90,7 @@ func (st *HouseNumberStore) Nearest(ctx context.Context, lat, lon float64, limit
 				Latitude:       r.Latitude,
 				Longitude:      r.Longitude,
 			},
-			Street:         r.StreetCols.street(),
+			Street:         r.street(),
 			DistanceMeters: r.Distance,
 		})
 	}
@@ -126,13 +121,13 @@ type nearbyGeoObjectRow struct {
 	Latitude        float64
 	Longitude       float64
 	ExternalID      *string
-	HNumber         *int          `gorm:"column:h_number"`
-	HNumberAddition *string       `gorm:"column:h_number_addition"`
-	HPostcode       *string       `gorm:"column:h_postcode"`
-	HLatitude       *float64      `gorm:"column:h_latitude"`
-	HLongitude      *float64      `gorm:"column:h_longitude"`
-	StreetCols      streetColumns `gorm:"embedded"`
-	Distance        float64
+	HNumber         *int
+	HNumberAddition *string
+	HPostcode       *string
+	HLatitude       *float64
+	HLongitude      *float64
+	joinedStreet
+	Distance float64
 }
 
 // houseNumber returns the row's house number, or nil if it has none.
@@ -180,11 +175,7 @@ LIMIT @limit`
 // Nearest returns the limit geo objects closest to the point at lat and lon,
 // nearest first, each with its street and house number.
 func (st *GeoObjectStore) Nearest(ctx context.Context, lat, lon float64, limit int) ([]NearbyGeoObject, error) {
-	var rows []nearbyGeoObjectRow
-
-	err := st.db.WithContext(ctx).Raw(nearestGeoObjectsQuery,
-		sql.Named("lat", lat), sql.Named("lon", lon), sql.Named("limit", limit),
-	).Scan(&rows).Error
+	rows, err := queryAll[nearbyGeoObjectRow](ctx, st.db, nearestGeoObjectsQuery, pgx.NamedArgs{"lat": lat, "lon": lon, argLimit: limit})
 	if err != nil {
 		return nil, err
 	}
@@ -202,7 +193,7 @@ func (st *GeoObjectStore) Nearest(ctx context.Context, lat, lon float64, limit i
 				Longitude:     r.Longitude,
 				ExternalID:    r.ExternalID,
 			},
-			Street:         r.StreetCols.street(),
+			Street:         r.street(),
 			HouseNumber:    r.houseNumber(),
 			DistanceMeters: r.Distance,
 		})

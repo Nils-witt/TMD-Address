@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
-	"gorm.io/gorm"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func bulkStreet(name string, houseNumbers ...int) BulkStreetInput {
@@ -18,7 +18,7 @@ func bulkStreet(name string, houseNumbers ...int) BulkStreetInput {
 }
 
 // createBulk creates inputs and deletes them again when t ends.
-func createBulk(t *testing.T, db *gorm.DB, inputs []BulkStreetInput) []BulkResult {
+func createBulk(t *testing.T, db *pgxpool.Pool, inputs []BulkStreetInput) []BulkResult {
 	t.Helper()
 
 	results, err := NewBulkStore(db).Create(t.Context(), inputs)
@@ -28,7 +28,7 @@ func createBulk(t *testing.T, db *gorm.DB, inputs []BulkStreetInput) []BulkResul
 
 	t.Cleanup(func() {
 		for _, r := range results {
-			db.Delete(&Street{}, "id = ?", r.Street.ID)
+			execT(t, db, "DELETE FROM streets WHERE id = $1", r.Street.ID)
 		}
 	})
 
@@ -59,11 +59,11 @@ func TestBulkCreate(t *testing.T) {
 
 // checkBulkResult verifies that r is what was stored for in: the street ID
 // belongs to the street of that name, and its house numbers point at it.
-func checkBulkResult(t *testing.T, db *gorm.DB, in BulkStreetInput, r BulkResult) {
+func checkBulkResult(t *testing.T, db *pgxpool.Pool, in BulkStreetInput, r BulkResult) {
 	t.Helper()
 
-	var stored Street
-	if err := db.Take(&stored, "id = ?", r.Street.ID).Error; err != nil {
+	stored, err := NewStreetStore(db).Get(t.Context(), r.Street.ID)
+	if err != nil {
 		t.Fatalf("%s: stored street: %v", in.Name, err)
 	}
 
@@ -81,12 +81,8 @@ func checkBulkResult(t *testing.T, db *gorm.DB, in BulkStreetInput, r BulkResult
 		}
 	}
 
-	var count int64
-	if err := db.Model(&HouseNumber{}).Where("street_id = ?", r.Street.ID).Count(&count).Error; err != nil {
-		t.Fatal(err)
-	}
-
-	if int(count) != len(in.HouseNumbers) {
+	count := countT(t, db, "SELECT count(*) FROM house_numbers WHERE street_id = $1", r.Street.ID)
+	if count != len(in.HouseNumbers) {
 		t.Errorf("%s: %d house numbers stored, want %d", in.Name, count, len(in.HouseNumbers))
 	}
 }
@@ -134,12 +130,7 @@ func TestBulkCreateDuplicate(t *testing.T) {
 				t.Fatalf("err = %v, want %q", err, tt.wantErr)
 			}
 
-			var count int64
-			if err := db.Model(&Street{}).Where("name = ?", "A "+tag).Count(&count).Error; err != nil {
-				t.Fatal(err)
-			}
-
-			if count != 0 {
+			if count := countT(t, db, "SELECT count(*) FROM streets WHERE name = $1", "A "+tag); count != 0 {
 				t.Errorf("failed batch left %d streets behind, want 0", count)
 			}
 		})

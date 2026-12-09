@@ -12,7 +12,7 @@ import (
 	"syscall"
 	"time"
 
-	"gorm.io/gorm"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"nilswitt.dev/tmd-address/frontend"
 	"nilswitt.dev/tmd-address/internal/api"
@@ -98,7 +98,7 @@ func run(cfg *config.Config) error {
 	if err != nil {
 		return fmt.Errorf("failed to connect to database: %w", err)
 	}
-	defer func() { _ = store.Close(db) }()
+	defer db.Close()
 
 	if err := store.Migrate(ctx, db); err != nil {
 		return fmt.Errorf("failed to run migrations: %w", err)
@@ -192,15 +192,8 @@ func serve(ctx context.Context, server *http.Server, ready *health.Readiness) er
 }
 
 // pingDatabase is the readiness check of the database.
-func pingDatabase(db *gorm.DB) func(context.Context) error {
-	return func(ctx context.Context) error {
-		sqlDB, err := db.DB()
-		if err != nil {
-			return fmt.Errorf("database handle: %w", err)
-		}
-
-		return sqlDB.PingContext(ctx)
-	}
+func pingDatabase(db *pgxpool.Pool) func(context.Context) error {
+	return db.Ping
 }
 
 // setUpCollectors configures the collector runner from the COLLECTOR*

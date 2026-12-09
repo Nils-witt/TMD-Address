@@ -11,13 +11,14 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
-	"gorm.io/gorm"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // The benchmarks and store tests run against a real PostgreSQL database,
 // seeded with roughly the size of the Bonn import (5,000 streets, 75,000 house
-// numbers). They are skipped unless ADDRESS_SERV_TEST_DSN is set. The database
-// is wiped first, so never point it at one holding data you want to keep:
+// numbers). They are skipped unless ADDRESS_SERV_TEST_DSN is set. They migrate
+// the database and write to and delete from its tables, so never point it at
+// one holding data you want to keep:
 //
 //	ADDRESS_SERV_TEST_DSN=postgres://bench:bench@localhost:55432/bench \
 //	  go test -run '^$' -bench . -benchmem ./internal/store
@@ -29,13 +30,13 @@ const (
 
 var (
 	benchOnce    sync.Once
-	benchDB      *gorm.DB
+	benchDB      *pgxpool.Pool
 	errBenchSeed error
 	benchStreet  Street
 	benchSeq     atomic.Int64
 )
 
-func openBenchDB(tb testing.TB) *gorm.DB {
+func openBenchDB(tb testing.TB) *pgxpool.Pool {
 	tb.Helper()
 
 	dsn := os.Getenv("ADDRESS_SERV_TEST_DSN")
@@ -52,7 +53,7 @@ func openBenchDB(tb testing.TB) *gorm.DB {
 	return benchDB
 }
 
-func seedBenchDB(dsn string) (*gorm.DB, error) {
+func seedBenchDB(dsn string) (*pgxpool.Pool, error) {
 	ctx := context.Background()
 
 	db, err := Open(ctx, dsn)
@@ -60,22 +61,12 @@ func seedBenchDB(dsn string) (*gorm.DB, error) {
 		return nil, err
 	}
 
-	// Tests of other packages migrate the same database concurrently; holding
-	// Migrate's lock keeps the drop from landing in the middle of theirs.
-	err = db.Connection(func(conn *gorm.DB) error {
-		if err := conn.Exec("SELECT pg_advisory_lock(?)", migrateLockKey).Error; err != nil {
-			return err
-		}
-
-		defer conn.Exec("SELECT pg_advisory_unlock(?)", migrateLockKey)
-
-		return conn.Exec("DROP TABLE IF EXISTS collector_runs, geo_objects, house_numbers, streets, collectors CASCADE").Error
-	})
-	if err != nil {
+	if err := Migrate(ctx, db); err != nil {
 		return nil, err
 	}
 
-	if err := Migrate(ctx, db); err != nil {
+	// The seed of an earlier run; every other test removes what it creates.
+	if _, err := db.Exec(ctx, "DELETE FROM streets WHERE city = 'Bonn' AND name LIKE '% seed-%'"); err != nil {
 		return nil, err
 	}
 
@@ -86,11 +77,13 @@ func seedBenchDB(dsn string) (*gorm.DB, error) {
 		}
 	}
 
-	if err := db.Exec("ANALYZE").Error; err != nil {
+	if _, err := db.Exec(ctx, "ANALYZE"); err != nil {
 		return nil, err
 	}
 
-	return db, db.Take(&benchStreet).Error
+	benchStreet, err = queryOne[Street](ctx, db, "SELECT "+streetColumns+" FROM streets LIMIT 1")
+
+	return db, err
 }
 
 var (
@@ -195,7 +188,7 @@ func BenchmarkHouseNumberCreate(b *testing.B) {
 	hs := NewHouseNumberStore(db)
 	h := HouseNumber{StreetID: benchStreet.ID, Number: 999, Postcode: "53111", Latitude: 50.7, Longitude: 7.1}
 
-	b.Cleanup(func() { db.Where("number = 999").Delete(&HouseNumber{}) })
+	b.Cleanup(func() { execT(b, db, "DELETE FROM house_numbers WHERE number = 999") })
 
 	for b.Loop() {
 		if _, err := hs.Create(b.Context(), h); err != nil {
@@ -229,10 +222,41 @@ func BenchmarkBulkCreate(b *testing.B) {
 			ids[i] = r.Street.ID
 		}
 
-		if err := db.Delete(&Street{}, "id IN ?", ids).Error; err != nil {
-			b.Fatal(err)
-		}
+		execT(b, db, "DELETE FROM streets WHERE id = ANY($1)", ids)
 
 		b.StartTimer()
+	}
+}
+
+// execT runs sql on db, failing tb on an error. It runs in cleanups too,
+// when tb's context is already cancelled.
+func execT(tb testing.TB, db *pgxpool.Pool, sql string, args ...any) {
+	tb.Helper()
+
+	if _, err := db.Exec(context.Background(), sql, args...); err != nil {
+		tb.Error(err)
+	}
+}
+
+// countT returns the count(*) that sql, a SELECT count(*), reads.
+func countT(tb testing.TB, db *pgxpool.Pool, sql string, args ...any) int {
+	tb.Helper()
+
+	var n int
+	if err := db.QueryRow(context.Background(), sql, args...).Scan(&n); err != nil {
+		tb.Fatal(err)
+	}
+
+	return n
+}
+
+// insertCollectorT stores a collector as discovery would have found it.
+func insertCollectorT(tb testing.TB, db *pgxpool.Pool, id, path string) {
+	tb.Helper()
+
+	_, err := db.Exec(tb.Context(), `INSERT INTO collectors (id, path, status, discovered_at, updated_at)
+		VALUES ($1, $2, $3, now(), now())`, id, path, CollectorOK)
+	if err != nil {
+		tb.Fatal(err)
 	}
 }

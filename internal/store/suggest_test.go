@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"strings"
@@ -238,7 +239,7 @@ func TestSuggestStore_GeoObjects(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		t.Cleanup(func() { _ = geo.Delete(t.Context(), created.ID) })
+		t.Cleanup(func() { _ = geo.Delete(context.Background(), created.ID) })
 	}
 
 	create("Hydrant 2 "+f.tag, mitte, 2) // number 2a

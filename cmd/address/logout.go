@@ -6,7 +6,7 @@ import (
 	"log/slog"
 	"time"
 
-	"gorm.io/gorm"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"nilswitt.dev/tmd-address/internal/config"
 	"nilswitt.dev/tmd-address/internal/store"
@@ -21,7 +21,7 @@ const logoutOrigin = "address"
 // as long as ctx lives; with AMQP_URL it also shares them with the other
 // services. verifier checks the back-channel logout tokens sent to this
 // server.
-func startLogouts(ctx context.Context, db *gorm.DB, verifier logout.TokenVerifier, cfg config.Logout, host string) (*logout.Service, error) {
+func startLogouts(ctx context.Context, db *pgxpool.Pool, verifier logout.TokenVerifier, cfg config.Logout, host string) (*logout.Service, error) {
 	// tmd-address has no sessions of its own: a logout only revokes access
 	// tokens, and ends the collector event streams on their next ping.
 	deps := logout.Deps{

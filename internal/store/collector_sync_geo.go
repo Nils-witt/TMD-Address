@@ -104,8 +104,9 @@ func (s *syncer) syncGeoObjects(planned []plannedGeoObject) error {
 }
 
 func (s *syncer) loadGeoObjects(planned []plannedGeoObject) (*geoObjectSync, error) {
-	var rows []GeoObject
-	if err := s.tx.Where("collector_id = ?", s.collectorID).Find(&rows).Error; err != nil {
+	rows, err := queryAll[GeoObject](s.ctx, s.tx, "SELECT "+geoObjectColumns+" FROM geo_objects WHERE collector_id = $1",
+		s.collectorID)
+	if err != nil {
 		return nil, err
 	}
 
@@ -141,11 +142,11 @@ func (s *syncer) loadGeoObjects(planned []plannedGeoObject) (*geoObjectSync, err
 	}
 
 	var foreignRows []GeoObject
-	if err := findIn(s.tx, &foreignRows, "(group_name, name)", names, foreign, s.collectorID); err != nil {
+	if err := findIn(s.ctx, s.tx, &foreignRows, "SELECT "+geoObjectColumns+" FROM geo_objects", "(group_name, name)", names, foreign, s.collectorID); err != nil {
 		return nil, err
 	}
 
-	if err := findIn(s.tx, &foreignRows, "external_id", externalIDs, foreign, s.collectorID); err != nil {
+	if err := findIn(s.ctx, s.tx, &foreignRows, "SELECT "+geoObjectColumns+" FROM geo_objects", "external_id", externalIDs, foreign, s.collectorID); err != nil {
 		return nil, err
 	}
 
@@ -182,11 +183,11 @@ func (gs *geoObjectSync) loadReferences(planned []plannedGeoObject) error {
 	}
 
 	var streets []Street
-	if err := findIn(gs.tx, &streets, "(name, district, city, country)", streetKeys, ""); err != nil {
+	if err := findIn(gs.ctx, gs.tx, &streets, "SELECT "+streetColumns+" FROM streets", "(name, district, city, country)", streetKeys, ""); err != nil {
 		return err
 	}
 
-	if err := findIn(gs.tx, &streets, "external_id", streetExts, ""); err != nil {
+	if err := findIn(gs.ctx, gs.tx, &streets, "SELECT "+streetColumns+" FROM streets", "external_id", streetExts, ""); err != nil {
 		return err
 	}
 
@@ -210,11 +211,11 @@ func (gs *geoObjectSync) loadReferencedNumbers(planned []plannedGeoObject, numbe
 	}
 
 	var numbers []HouseNumber
-	if err := findIn(gs.tx, &numbers, "(street_id, number, coalesce(number_addition, ''))", numberKeys, ""); err != nil {
+	if err := findIn(gs.ctx, gs.tx, &numbers, "SELECT "+houseNumberColumns+" FROM house_numbers", "(street_id, number, coalesce(number_addition, ''))", numberKeys, ""); err != nil {
 		return err
 	}
 
-	if err := findIn(gs.tx, &numbers, "external_id", numberExts, ""); err != nil {
+	if err := findIn(gs.ctx, gs.tx, &numbers, "SELECT "+houseNumberColumns+" FROM house_numbers", "external_id", numberExts, ""); err != nil {
 		return err
 	}
 
@@ -258,7 +259,7 @@ func (gs *geoObjectSync) resolve(g contract.GeoObject) (geoLink, string, error) 
 		return geoLink{}, "no usable address", nil
 	}
 
-	h, err := nearestHouseNumber(gs.tx, *g.Latitude, *g.Longitude, gs.opts.GeoMaxDistanceMeters)
+	h, err := nearestHouseNumber(gs.ctx, gs.tx, *g.Latitude, *g.Longitude, gs.opts.GeoMaxDistanceMeters)
 	if err != nil || h == nil {
 		return geoLink{}, gs.maxDistanceMsg, err
 	}
@@ -347,7 +348,7 @@ func (gs *geoObjectSync) removeStale() error {
 		}
 	}
 
-	deleted, err := gs.deleteIDs(&GeoObject{}, stale)
+	deleted, err := gs.deleteIDs("geo_objects", stale)
 	gs.stats.GeoObjects.Deleted += deleted
 
 	return err
@@ -394,7 +395,7 @@ func (gs *geoObjectSync) update(op geoObjectOp) error {
 		return nil
 	}
 
-	if err := gs.tx.Model(&GeoObject{}).Where("id = ?", row.ID).Updates(changes).Error; err != nil {
+	if err := updateColumns(gs.ctx, gs.tx, "geo_objects", row.ID, changes); err != nil {
 		return err
 	}
 
@@ -421,7 +422,7 @@ func (gs *geoObjectSync) insert(ops []geoObjectOp) error {
 		}
 	}
 
-	if err := gs.tx.CreateInBatches(&rows, insertBatchSize).Error; err != nil {
+	if err := copyGeoObjects(gs.ctx, gs.tx, rows); err != nil {
 		return err
 	}
 
