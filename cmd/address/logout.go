@@ -11,9 +11,9 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/nils-witt/tmd-address/internal/logout"
-	"github.com/nils-witt/tmd-address/internal/logoutbus"
-	"github.com/nils-witt/tmd-address/internal/store"
+	"nilswitt.dev/tmd-address/internal/logout"
+	"nilswitt.dev/tmd-address/internal/logoutbus"
+	"nilswitt.dev/tmd-address/internal/store"
 )
 
 // logoutConfig is how back-channel logouts are kept and shared with the
@@ -70,7 +70,7 @@ func startLogouts(ctx context.Context, db *gorm.DB) (*logout.Service, error) {
 
 	if cfg.amqpURL != "" {
 		host, _ := os.Hostname()
-		bus = logoutbus.New(logoutbus.Options{URL: cfg.amqpURL, Exchange: cfg.exchange, Queue: cfg.queue, Name: "address-serv " + host})
+		bus = logoutbus.New(logoutbus.Options{URL: cfg.amqpURL, Exchange: cfg.exchange, Queue: cfg.queue, Name: "tmd-address " + host})
 		deps.Broadcast = bus
 	} else {
 		log.Print("AMQP_URL is unset; back-channel logouts are not shared with the other services")

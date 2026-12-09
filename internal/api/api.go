@@ -1,4 +1,4 @@
-// Package api implements the address-serv HTTP API.
+// Package api implements the tmd-address HTTP API.
 package api
 
 import (
@@ -8,8 +8,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/klauspost/compress/gzhttp"
 
-	"github.com/nils-witt/tmd-address/internal/buildinfo"
-	"github.com/nils-witt/tmd-address/internal/store"
+	"nilswitt.dev/tmd-address/internal/store"
+	"nilswitt.dev/tmd-kit/buildinfo"
 )
 
 // Config holds the settings NewHandler needs besides the stores.

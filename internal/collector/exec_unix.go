@@ -34,7 +34,7 @@ type commandResult struct {
 // started don't outlive it. A non-zero exit is not an error; failing to
 // start and ctx ending are.
 func runCommand(ctx context.Context, path string, args, env []string, stderr *tailBuffer) (commandResult, error) {
-	dir, err := os.MkdirTemp("", "address-serv-collector-*")
+	dir, err := os.MkdirTemp("", "tmd-address-collector-*")
 	if err != nil {
 		return commandResult{}, fmt.Errorf("create working directory: %w", err)
 	}

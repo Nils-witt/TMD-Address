@@ -1,5 +1,5 @@
 // Package logout applies sign-outs at the OpenID provider: those announced to
-// address-serv by back-channel logout tokens, and those the other services
+// tmd-address by back-channel logout tokens, and those the other services
 // (the API, the tile server) received, which arrive over the message broker
 // (see logoutbus). Each revokes the access tokens issued before it.
 package logout

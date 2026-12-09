@@ -17,7 +17,7 @@ import (
 
 	"github.com/golang-jwt/jwt/v5"
 
-	"github.com/nils-witt/tmd-address/internal/logout"
+	"nilswitt.dev/tmd-address/internal/logout"
 )
 
 const (

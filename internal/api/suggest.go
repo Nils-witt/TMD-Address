@@ -8,7 +8,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/nils-witt/tmd-address/internal/store"
+	"nilswitt.dev/tmd-address/internal/store"
 )
 
 // maxSuggestReverseLimit caps the limit of GET /api/suggest/reverse, which

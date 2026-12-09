@@ -10,7 +10,7 @@ import (
 
 // healthcheck asks the server listening on LISTEN_ADDR for GET /api/version
 // and returns nil on 200. The image has no shell or HTTP client, so its
-// HEALTHCHECK runs `address-serv healthcheck`. /api/version is used rather
+// HEALTHCHECK runs `address healthcheck`. /api/version is used rather
 // than /healthz because it needs no token.
 func healthcheck() error {
 	url := "http://" + loopbackAddr(getenvDefault("LISTEN_ADDR", defaultListenAddr)) + "/api/version"

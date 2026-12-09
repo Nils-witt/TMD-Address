@@ -13,19 +13,19 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/nils-witt/tmd-address/internal/buildinfo"
-	"github.com/nils-witt/tmd-address/internal/servicebus"
-	"github.com/nils-witt/tmd-address/internal/store"
+	"nilswitt.dev/tmd-address/internal/servicebus"
+	"nilswitt.dev/tmd-address/internal/store"
+	"nilswitt.dev/tmd-kit/buildinfo"
 )
 
-// discoveryServiceName is what address-serv announces itself as.
+// discoveryServiceName is what tmd-address announces itself as.
 const discoveryServiceName = "address"
 
 // errClientNotAllowed refuses a token request from a service not listed in
 // SERVICE_TOKEN_CLIENTS.
 var errClientNotAllowed = errors.New("this service may not get a token here")
 
-// discoveryConfig is how address-serv announces itself to the other
+// discoveryConfig is how tmd-address announces itself to the other
 // services over RabbitMQ and hands them API tokens.
 type discoveryConfig struct {
 	// secret empty turns service discovery off.
@@ -68,13 +68,13 @@ func readDiscoveryConfig() (discoveryConfig, error) {
 	}
 
 	if u, err := url.Parse(cfg.url); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return discoveryConfig{}, errors.New("SERVICE_URL must be the http(s):// URL the other services reach address-serv at, e.g. http://address:8080")
+		return discoveryConfig{}, errors.New("SERVICE_URL must be the http(s):// URL the other services reach tmd-address at, e.g. http://address:8080")
 	}
 
 	return cfg, nil
 }
 
-// startDiscovery announces address-serv on the broker at amqpURL and
+// startDiscovery announces tmd-address on the broker at amqpURL and
 // answers the token requests of the allowed services, until ctx is done.
 // It does nothing without SERVICE_DISCOVERY_SECRET or AMQP_URL.
 func startDiscovery(ctx context.Context, db *gorm.DB, amqpURL string, build buildinfo.Info) error {
@@ -97,9 +97,9 @@ func startDiscovery(ctx context.Context, db *gorm.DB, amqpURL string, build buil
 	bus, err := servicebus.New(servicebus.Options{
 		URL:    amqpURL,
 		Secret: []byte(cfg.secret),
-		Name:   "address-serv discovery " + host,
+		Name:   "tmd-address discovery " + host,
 		Self: servicebus.Announcement{
-			Service: discoveryServiceName, InstanceID: host, Name: "address-serv " + host,
+			Service: discoveryServiceName, InstanceID: host, Name: "tmd-address " + host,
 			URL: cfg.url, Version: build.Version,
 		},
 		AnnounceInterval: cfg.interval,

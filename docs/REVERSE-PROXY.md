@@ -1,6 +1,6 @@
 # Reverse proxy
 
-address-serv speaks plain HTTP and has no rate limiting of its own. In
+tmd-address speaks plain HTTP and has no rate limiting of its own. In
 production, put it behind a reverse proxy that terminates TLS and limits
 requests, and don't expose its port anywhere else: every request carries a
 bearer token.
@@ -13,7 +13,7 @@ bearer token.
   logout URL (`<base URL>/auth/backchannel-logout`) must be `https://`.
 - **Never pass `PROXY_AUTH_HEADER` from a client.** If an mTLS proxy names
   clients in that header (e.g. `X-SSL-Client-DN`), every proxy in front of
-  address-serv must set it itself or clear it. address-serv only accepts it
+  tmd-address must set it itself or clear it. tmd-address only accepts it
   from `TRUSTED_PROXIES`, but a proxy listed there would otherwise forward a
   client's own value.
 - **Pass WebSocket upgrades on `/api/collector-events`** with a long idle
@@ -23,16 +23,16 @@ bearer token.
 - **Allow request bodies of 128 MiB** for `POST /api/import` (an export
   document), and large ones for `POST /api/bulk`.
 - **Preserve `Host`, pass `OPTIONS` through and add no `Access-Control-*`
-  headers**: address-serv answers CORS itself (`CORS_ALLOWED_ORIGIN`). Don't
-  compress again: address-serv gzips its responses.
+  headers**: tmd-address answers CORS itself (`CORS_ALLOWED_ORIGIN`). Don't
+  compress again: tmd-address gzips its responses.
 - **Rate limit** (below).
 
 ## Should
 
 - Set `X-Forwarded-For` and `X-Forwarded-Proto` for the proxy's own logs and
-  for consistency with the other TMD services. address-serv itself uses
+  for consistency with the other TMD services. tmd-address itself uses
   `TRUSTED_PROXIES` only to decide whose `PROXY_AUTH_HEADER` it accepts.
-- Send `Strict-Transport-Security`; address-serv does not.
+- Send `Strict-Transport-Security`; tmd-address does not.
 - Use `GET /api/version` as the health check (no token needed). `/healthz`
   needs a token.
 - Not cache `/api/` responses: they depend on the caller's token.
@@ -117,7 +117,7 @@ entrypoint's `respondingTimeouts.readTimeout` for large imports.
 
 ## Client certificates (mTLS)
 
-Universam users who sign in with a client certificate reach address-serv
+Universam users who sign in with a client certificate reach tmd-address
 through a proxy that verifies the certificate and names the client:
 
 ```nginx

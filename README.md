@@ -1,4 +1,4 @@
-# address-serv
+# TMD-Address (tmd-address)
 
 An address lookup and management service: streets, house numbers and geo
 objects (named points such as hydrants or hospitals, grouped by `group`),
@@ -22,7 +22,7 @@ headers, WebSockets, body sizes, rate limiting, mTLS), see
   request per form field), and **reverse geocoding** of a coordinate to the
   nearest addresses and places.
 - **Collectors**: executables in `COLLECTORS_DIR` that fetch addresses from a
-  source (open data, OpenStreetMap, another address-serv) and are synced into
+  source (open data, OpenStreetMap, another tmd-address) and are synced into
   the database. Run them on demand or on a cron schedule, configure their
   settings in the UI, and follow their runs and logs live. Rows a collector
   owns are read-only in the API. See
@@ -59,7 +59,7 @@ tile server (with a service token from service discovery, or
 ```sh
 docker compose up -d postgres        # local PostgreSQL on POSTGRES_PORT
 cp .env.example .env                 # then set OIDC_ISSUER_URL and OIDC_AUDIENCE
-go run ./cmd/address-serv
+go run ./cmd/address
 ```
 
 Build the UI first (`npm ci && npm run build` in `frontend/`) to have it
@@ -68,7 +68,7 @@ the UI and http://localhost:8080/docs for the API.
 
 The image (`ghcr.io/nils-witt/tmd-address`) is distroless: it has no shell, so
 collectors mounted at `/collectors` must be static binaries. Its
-`HEALTHCHECK` runs `address-serv healthcheck`, which calls `GET /api/version`.
+`HEALTHCHECK` runs `address healthcheck`, which calls `GET /api/version`.
 
 ## Configuration
 
@@ -96,10 +96,10 @@ one.
 | `AMQP_LOGOUT_EXCHANGE` | `oidc.logout` | Fanout exchange of the logouts; the same in every service |
 | `AMQP_LOGOUT_QUEUE` | `oidc.logout.address` | This service's durable queue |
 | `SERVICE_DISCOVERY_SECRET` | empty (off) | Secret shared by the TMD services, at least 32 bytes |
-| `SERVICE_URL` | empty | URL the other services reach address-serv at, e.g. `http://address:8080` |
+| `SERVICE_URL` | empty | URL the other services reach tmd-address at, e.g. `http://address:8080` |
 | `SERVICE_TOKEN_CLIENTS` | `tiles` | Services that get an API token over service discovery |
 | `SERVICE_TOKEN_TTL` | `168h` | Lifetime of those tokens |
-| `SERVICE_ANNOUNCE_INTERVAL` | `1m` | How often address-serv announces itself |
+| `SERVICE_ANNOUNCE_INTERVAL` | `1m` | How often tmd-address announces itself |
 | `COLLECTORS_DIR` | `collectors` next to the binary (`/collectors` in the image) | Folder of the collector executables |
 | `COLLECTOR_ADMIN_GROUP` | empty (nobody) | `groups` claim value whose members manage collectors |
 | `COLLECTOR_TIMEOUT` | `10m` | A collector run is killed after this long |
@@ -116,8 +116,8 @@ The settings a reverse proxy has to match (`TRUSTED_PROXIES`,
 ```sh
 make help              # list the targets
 make ui                # build the embedded UI into frontend/dist
-make build             # bin/address-serv, with whatever is in frontend/dist
-make run               # go run ./cmd/address-serv (reads .env)
+make build             # bin/address, with whatever is in frontend/dist
+make run               # go run ./cmd/address (reads .env)
 make test              # tests with -race -shuffle=on
 make cover             # coverage profile, report only
 make lint              # golangci-lint v2 (.golangci.yaml, the shared TMD config) and oxlint for the UI
@@ -158,7 +158,7 @@ get no Actions secrets and skip the comparison.
 Push a `v*` tag (for example `v1.4.0`). The Docker workflow builds the image, scans it with Trivy (fixable HIGH and
 CRITICAL findings stop it) and pushes it to `ghcr.io/nils-witt/tmd-address` with the semver tags, and `latest` unless
 the tag is a pre-release (`v1.4.0-rc.1`). Pushes to `main` publish the `main` tag. The Release workflow runs
-GoReleaser, which attaches the `address-serv` binaries for Linux and macOS to a GitHub release.
+GoReleaser, which attaches the `address` binaries (project `tmd-address`) for Linux and macOS to a GitHub release.
 
 ## License
 

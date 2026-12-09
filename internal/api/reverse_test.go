@@ -7,7 +7,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/nils-witt/tmd-address/internal/store"
+	"nilswitt.dev/tmd-address/internal/store"
 )
 
 // TestHandleReverseGeocodeValidation checks that invalid query parameters

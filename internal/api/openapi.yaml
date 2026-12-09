@@ -1,6 +1,6 @@
 openapi: 3.0.3
 info:
-  title: address-serv API
+  title: TMD address server API
   description: >-
     API for managing Street, HouseNumber and GeoObject entities. Every endpoint requires
     a bearer token except the API docs (/docs) and the web UI configuration

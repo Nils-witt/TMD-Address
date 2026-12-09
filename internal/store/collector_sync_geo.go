@@ -5,7 +5,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/nils-witt/tmd-address/internal/collector/contract"
+	"nilswitt.dev/tmd-address/internal/collector/contract"
 )
 
 // geoLink is where a geo object is attached.

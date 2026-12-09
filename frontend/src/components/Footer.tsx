@@ -2,22 +2,18 @@ import { Box, Link, Typography } from '@mui/material';
 import { useAuth } from '../hooks/useAuth';
 import './Footer.scss';
 
-// Placeholders the server reports when a build wasn't stamped with this info.
-const UNTAGGED_VERSION = 'dev';
+// What the server reports when a build wasn't stamped with its commit.
 const UNKNOWN_COMMIT = 'none';
 
-/** Release builds show their version; untagged builds show branch @ commit. */
-function formatBuildInfo(version: string, commit: string, branch: string | undefined): string {
+/** The version (`dev` for an untagged build) and the short commit. */
+function formatBuildInfo(version: string, commit: string): string {
   const shortCommit = commit && commit !== UNKNOWN_COMMIT ? commit.slice(0, 7) : '';
-  if (version && version !== UNTAGGED_VERSION) {
-    return [version, shortCommit].filter(Boolean).join(' · ');
-  }
-  return [branch, shortCommit].filter(Boolean).join(' @ ') || version;
+  return [version, shortCommit].filter(Boolean).join(' · ');
 }
 
 export default function Footer() {
   const { config } = useAuth();
-  const buildInfo = formatBuildInfo(config.version, config.commit, config.branch);
+  const buildInfo = formatBuildInfo(config.version, config.commit);
 
   return (
     <Box component="footer" className="footer">

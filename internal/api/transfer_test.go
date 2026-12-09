@@ -9,8 +9,8 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/nils-witt/tmd-address/internal/store"
-	"github.com/nils-witt/tmd-address/internal/store/storetest"
+	"nilswitt.dev/tmd-address/internal/store"
+	"nilswitt.dev/tmd-address/internal/store/storetest"
 )
 
 // TestTransferHandlers_RejectBadRequests checks the 400 responses served

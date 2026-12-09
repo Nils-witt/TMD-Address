@@ -10,7 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/nils-witt/tmd-address/internal/store"
+	"nilswitt.dev/tmd-address/internal/store"
 )
 
 func registerGeoObjectRoutes(rg gin.IRouter, geoObjects *store.GeoObjectStore) {

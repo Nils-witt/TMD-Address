@@ -12,8 +12,8 @@ import (
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 
-	"github.com/nils-witt/tmd-address/internal/collector"
-	"github.com/nils-witt/tmd-address/internal/store"
+	"nilswitt.dev/tmd-address/internal/collector"
+	"nilswitt.dev/tmd-address/internal/store"
 )
 
 const (

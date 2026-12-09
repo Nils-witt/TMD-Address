@@ -3,7 +3,7 @@
 A reference implementation of the [collector contract](../../../docs/collectors/contract.md).
 It returns fixed sample data: two streets with house numbers, and
 optionally two hydrants. One hydrant is placed at an address, and the other
-is attached to the nearest house number by address-serv.
+is attached to the nearest house number by tmd-address.
 
 It uses only the Go standard library, so you can copy it as a starting
 point for a collector that lives outside this repository.
@@ -12,7 +12,7 @@ point for a collector that lives outside this repository.
 
 ```sh
 CGO_ENABLED=0 go build -o collectors/example ./examples/collectors/example
-COLLECTORS_DIR=./collectors go run ./cmd/address-serv
+COLLECTORS_DIR=./collectors go run ./cmd/address
 ```
 
 Then open *Collectors* in the web UI, configure the settings, and run it.

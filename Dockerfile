@@ -19,17 +19,17 @@ COPY --from=ui /src/frontend/dist ./frontend/dist
 ARG TARGETOS TARGETARCH
 # Build info shown in the web UI footer and at GET /api/version (.git is not
 # in the context); the Docker workflow passes these.
-ARG VERSION=dev COMMIT="" BRANCH="" BUILD_TIME=""
+ARG VERSION=dev COMMIT="" BUILD_TIME=""
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
-    -ldflags="-s -w -X main.version=${VERSION} -X main.commit=${COMMIT} -X main.branch=${BRANCH} -X main.buildTime=${BUILD_TIME}" \
-    -o /out/address-serv ./cmd/address-serv
+    -ldflags="-s -w -X nilswitt.dev/tmd-kit/buildinfo.Version=${VERSION} -X nilswitt.dev/tmd-kit/buildinfo.Commit=${COMMIT} -X nilswitt.dev/tmd-kit/buildinfo.BuildTime=${BUILD_TIME}" \
+    -o /out/address ./cmd/address
 
 FROM gcr.io/distroless/static-debian13:nonroot
 LABEL org.opencontainers.image.source="https://github.com/Nils-witt/TMD-Address"
-COPY --from=build /out/address-serv /address-serv
+COPY --from=build /out/address /address
 EXPOSE 8080
 USER nonroot:nonroot
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-    CMD ["/address-serv", "healthcheck"]
-ENTRYPOINT ["/address-serv"]
+    CMD ["/address", "healthcheck"]
+ENTRYPOINT ["/address"]

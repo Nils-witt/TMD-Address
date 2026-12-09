@@ -1,6 +1,6 @@
 version: 2
 
-project_name: address-serv
+project_name: tmd-address
 
 before:
   hooks:
@@ -9,9 +9,9 @@ before:
     - npm --prefix frontend run build
 
 builds:
-  - id: address-serv
-    binary: address-serv
-    main: ./cmd/address-serv
+  - id: address
+    binary: address
+    main: ./cmd/address
     env:
       - CGO_ENABLED=0
     # Collectors need Unix process groups, so there is no Windows build.
@@ -24,10 +24,9 @@ builds:
     flags: [-trimpath]
     ldflags:
       - -s -w
-      - -X main.version={{ .Version }}
-      - -X main.commit={{ .Commit }}
-      - -X main.branch={{ .Branch }}
-      - -X main.buildTime={{ .Date }}
+      - -X nilswitt.dev/tmd-kit/buildinfo.Version={{ .Version }}
+      - -X nilswitt.dev/tmd-kit/buildinfo.Commit={{ .Commit }}
+      - -X nilswitt.dev/tmd-kit/buildinfo.BuildTime={{ .Date }}
 
 archives:
   - formats: [binary]

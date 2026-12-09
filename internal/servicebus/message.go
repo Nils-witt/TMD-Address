@@ -18,7 +18,7 @@
 // broker readable.
 //
 // This package is copied verbatim into each service that speaks the
-// protocol (the tile server, address-serv); keep the copies identical.
+// protocol (the tile server, tmd-address); keep the copies identical.
 package servicebus
 
 import (

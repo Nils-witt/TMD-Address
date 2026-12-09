@@ -39,7 +39,7 @@ services:
       AMQP_URL: ${AMQP_URL:-}
       AMQP_LOGOUT_EXCHANGE: ${AMQP_LOGOUT_EXCHANGE:-oidc.logout}
       AMQP_LOGOUT_QUEUE: ${AMQP_LOGOUT_QUEUE:-oidc.logout.address}
-      # Service discovery: announces address-serv and hands out API tokens.
+      # Service discovery: announces tmd-address and hands out API tokens.
       SERVICE_DISCOVERY_SECRET: ${SERVICE_DISCOVERY_SECRET:-}
       SERVICE_URL: ${SERVICE_URL:-}
       SERVICE_TOKEN_CLIENTS: ${SERVICE_TOKEN_CLIENTS:-tiles}
@@ -47,7 +47,7 @@ services:
       CORS_ALLOWED_ORIGIN: ${CORS_ALLOWED_ORIGIN:-*}
       PROXY_AUTH_HEADER: ${PROXY_AUTH_HEADER:-}
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
-      # The binary is /address-serv, so its collectors folder is /collectors.
+      # The binary is /address, so its collectors folder is /collectors.
       COLLECTOR_ADMIN_GROUP: ${COLLECTOR_ADMIN_GROUP:-}
       COLLECTOR_TIMEOUT: ${COLLECTOR_TIMEOUT:-10m}
       COLLECTOR_GEO_MAX_DISTANCE_M: ${COLLECTOR_GEO_MAX_DISTANCE_M:-100}

@@ -4,9 +4,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nils-witt/tmd-address/internal/logout"
-	"github.com/nils-witt/tmd-address/internal/store"
-	"github.com/nils-witt/tmd-address/internal/store/storetest"
+	"nilswitt.dev/tmd-address/internal/logout"
+	"nilswitt.dev/tmd-address/internal/store"
+	"nilswitt.dev/tmd-address/internal/store/storetest"
 )
 
 func TestProviderLogoutStore(t *testing.T) {

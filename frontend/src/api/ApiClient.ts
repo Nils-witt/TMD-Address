@@ -1,4 +1,4 @@
-// The one place that talks to the address-serv HTTP API. It owns:
+// The one place that talks to the tmd-address HTTP API. It owns:
 //   - request plumbing (auth header, JSON bodies, error mapping). On a 401 it
 //     first asks for the session to be renewed (see
 //     ApiClientOptions.refreshSession) and retries the request once; only if

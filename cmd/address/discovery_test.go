@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nils-witt/tmd-address/internal/servicebus"
-	"github.com/nils-witt/tmd-address/internal/store"
+	"nilswitt.dev/tmd-address/internal/servicebus"
+	"nilswitt.dev/tmd-address/internal/store"
 )
 
 const envDiscoverySecret = "SERVICE_DISCOVERY_SECRET"

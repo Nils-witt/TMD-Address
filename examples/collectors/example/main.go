@@ -1,4 +1,4 @@
-// Command example is a reference collector for address-serv: it implements
+// Command example is a reference collector for tmd-address: it implements
 // contract version 1 (docs/collectors/contract.md) and returns fixed sample
 // data. It uses only the standard library, so it can be copied as a starting
 // point outside this repository.
@@ -107,7 +107,7 @@ func describe() description {
 	}
 }
 
-// config is the settings address-serv passes in COLLECTOR_SETTING_* variables.
+// config is the settings tmd-address passes in COLLECTOR_SETTING_* variables.
 // Settings with a default always arrive, but a collector should still cope
 // with their absence, e.g. when it is run by hand.
 type config struct {
@@ -152,7 +152,7 @@ func collect(cfg config) output {
 	for s, street := range []string{"Main Street", "Station Road"} {
 		for n := 1; n <= cfg.count; n++ {
 			out.Addresses = append(out.Addresses, address{
-				// Stable IDs let address-serv follow renames in the source.
+				// Stable IDs let tmd-address follow renames in the source.
 				StreetExternalID:      fmt.Sprintf("example-street-%d", s),
 				HouseNumberExternalID: fmt.Sprintf("example-hn-%d-%d", s, n),
 				Street:                street,
@@ -176,7 +176,7 @@ func collect(cfg config) output {
 				Latitude: 50.7301, Longitude: 7.1003,
 				Address: &addressRef{Street: "Main Street", District: "Center", City: cfg.city, Country: "Germany", Number: &first},
 			},
-			// Placed at the nearest house number by address-serv.
+			// Placed at the nearest house number by tmd-address.
 			geoObject{ExternalID: "example-hydrant-2", Group: "hydrant", Name: "Hydrant 2", Latitude: 50.7321, Longitude: 7.1006},
 		)
 	}
@@ -200,7 +200,7 @@ func run(args []string, getenv func(string) string, stdout io.Writer) error {
 			return err
 		}
 
-		// stderr is the run's log in address-serv.
+		// stderr is the run's log in tmd-address.
 		log.Printf("collecting %d house numbers per street in %s", cfg.count, cfg.city)
 
 		return enc.Encode(collect(cfg))

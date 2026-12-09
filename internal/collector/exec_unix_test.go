@@ -40,7 +40,7 @@ func TestRunCommand(t *testing.T) {
 		{name: "output and log", body: "echo out; echo log >&2", wantOut: "out\n", wantLog: "log\n"},
 		{name: "non-zero exit is not an error", body: "echo failing >&2; exit 3", wantLog: "failing\n", wantExit: 3},
 		{name: "arguments", body: `echo "$1"`, wantOut: "collect\n"},
-		{name: "fresh working directory", body: `ls -A; case "$PWD" in *address-serv-collector-*) echo tmp;; esac`, wantOut: "tmp\n"},
+		{name: "fresh working directory", body: `ls -A; case "$PWD" in *tmd-address-collector-*) echo tmp;; esac`, wantOut: "tmp\n"},
 		{name: "only the given env", body: `echo "${DATABASE_URL:-unset} $ONLY"`, wantOut: "unset given\n"},
 		{name: "no stdin", body: "cat", wantOut: ""},
 	}

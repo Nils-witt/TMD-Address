@@ -229,8 +229,6 @@ export interface UIConfig {
   };
   version: string;
   commit: string;
-  /** Git branch of the build; empty when unknown. */
-  branch: string;
 }
 
 /** Which rows an export or import covers: manual rows, the rows of the named

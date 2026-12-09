@@ -1,4 +1,4 @@
-// Command address-serv serves the address lookup and management HTTP API.
+// Command address serves the address lookup and management HTTP API.
 package main
 
 import (
@@ -17,21 +17,12 @@ import (
 
 	"github.com/joho/godotenv"
 
-	"github.com/nils-witt/tmd-address/frontend"
-	"github.com/nils-witt/tmd-address/internal/api"
-	"github.com/nils-witt/tmd-address/internal/api/spa"
-	"github.com/nils-witt/tmd-address/internal/buildinfo"
-	"github.com/nils-witt/tmd-address/internal/collector"
-	"github.com/nils-witt/tmd-address/internal/store"
-)
-
-// Build info, set at link time with -X (see Dockerfile and .goreleaser.yml).
-// Empty values fall back to the VCS data Go embeds (see buildinfo.Get).
-var (
-	version   string
-	commit    string
-	branch    string
-	buildTime string
+	"nilswitt.dev/tmd-address/frontend"
+	"nilswitt.dev/tmd-address/internal/api"
+	"nilswitt.dev/tmd-address/internal/api/spa"
+	"nilswitt.dev/tmd-address/internal/collector"
+	"nilswitt.dev/tmd-address/internal/store"
+	"nilswitt.dev/tmd-kit/buildinfo"
 )
 
 func main() {
@@ -50,8 +41,8 @@ func run() error {
 		log.Print("no .env file found, relying on environment variables")
 	}
 
-	build := buildinfo.Get(version, commit, buildTime)
-	log.Printf("address-serv %s (%s)", build.Version, build.Commit)
+	build := buildinfo.Get()
+	log.Printf("address %s (%s)", build.Version, build.Commit)
 	logConfig()
 
 	ctx := context.Background()
@@ -274,7 +265,6 @@ func uiConfig(build buildinfo.Info) api.UIConfig {
 		},
 		Version: build.Version,
 		Commit:  build.Commit,
-		Branch:  branch,
 	}
 }
 

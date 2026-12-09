@@ -8,7 +8,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
-	"github.com/nils-witt/tmd-address/internal/logout"
+	"nilswitt.dev/tmd-address/internal/logout"
 )
 
 // ProviderLogout is a sign-out at the OpenID provider, received by this

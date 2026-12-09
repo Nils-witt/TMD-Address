@@ -5,7 +5,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/nils-witt/tmd-address/internal/buildinfo"
+	"nilswitt.dev/tmd-kit/buildinfo"
 )
 
 // registerVersionRoutes serves the build information at GET /api/version

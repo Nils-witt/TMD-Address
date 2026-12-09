@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nils-witt/tmd-address/internal/logout"
-	"github.com/nils-witt/tmd-address/internal/logoutbus"
+	"nilswitt.dev/tmd-address/internal/logout"
+	"nilswitt.dev/tmd-address/internal/logoutbus"
 )
 
 const originAPI = "api"

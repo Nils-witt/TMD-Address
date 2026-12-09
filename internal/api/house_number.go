@@ -10,7 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/nils-witt/tmd-address/internal/store"
+	"nilswitt.dev/tmd-address/internal/store"
 )
 
 func registerHouseNumberRoutes(rg gin.IRouter, houseNumbers *store.HouseNumberStore) {
