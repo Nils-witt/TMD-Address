@@ -10,13 +10,14 @@ import (
 
 	"nilswitt.dev/tmd-address/internal/store"
 	"nilswitt.dev/tmd-kit/buildinfo"
+	"nilswitt.dev/tmd-kit/health"
 )
 
 // Config holds the settings NewHandler needs besides the stores.
 type Config struct {
 	// OIDC verifies bearer tokens issued by an OpenID Connect provider. API
 	// tokens are checked against the APITokenStore passed to NewHandler.
-	OIDC *OIDCVerifier
+	OIDC TokenVerifier
 	// ProxyAuth authenticates the clients a trusted reverse proxy names,
 	// read-only.
 	ProxyAuth ProxyAuthConfig
@@ -36,7 +37,12 @@ type Config struct {
 	Collectors CollectorConfig
 	// Build is served at GET /api/version.
 	Build buildinfo.Info
-	// Logouts applies the provider's back-channel logout tokens at
+	// Ready and Status serve GET /ready and GET /api/status (tmd-kit
+	// health), next to GET /health. Nil serves an instance always ready and
+	// the Build.
+	Ready  *health.Readiness
+	Status *health.Status
+	// Logouts verifies and applies the provider's back-channel logout tokens at
 	// POST /auth/backchannel-logout; nil leaves the route out.
 	Logouts LogoutReceiver
 	// Revocations refuses the OIDC tokens a back-channel logout revoked;
@@ -46,8 +52,9 @@ type Config struct {
 
 // NewHandler returns the root handler serving every API route, wrapped in
 // logging, compression, CORS and auth middleware. The web UI, its config, the
-// API docs, the build information and the back-channel logout (authenticated
-// by its logout token) are the only routes served without auth.
+// API docs, the build information, the probes and the back-channel logout
+// (authenticated by its logout token) are the only routes served without
+// auth.
 func NewHandler(
 	cfg Config,
 	streets *store.StreetStore,
@@ -59,6 +66,15 @@ func NewHandler(
 	engine := newEngine()
 	engine.Use(loggingMiddleware, corsMiddleware(cfg.CORSAllowedOrigin))
 
+	if cfg.Ready == nil {
+		cfg.Ready = health.NewReadiness("")
+	}
+
+	if cfg.Status == nil {
+		cfg.Status = health.NewStatus(cfg.Build, "")
+	}
+
+	health.Register(engine, cfg.Ready, cfg.Status)
 	registerDocsRoutes(engine)
 	registerVersionRoutes(engine, cfg.Build)
 
@@ -67,7 +83,7 @@ func NewHandler(
 	}
 
 	if cfg.Logouts != nil {
-		engine.POST("/auth/backchannel-logout", handleBackchannelLogout(cfg.OIDC, cfg.Logouts))
+		engine.POST("/auth/backchannel-logout", handleBackchannelLogout(cfg.Logouts))
 	}
 
 	// A nil *APITokenStore must become a nil interface, not a non-nil one
@@ -104,6 +120,8 @@ func NewHandler(
 		registerCollectorRoutes(authed, cfg.Collectors)
 	}
 
+	// Deprecated for /health, which needs no token; gone in a later
+	// release.
 	get(authed, "/healthz", func(c *gin.Context) { c.Status(http.StatusOK) })
 
 	// gzip shrinks the unfiltered street list ~5x (833 KB → 156 KB for 5,000

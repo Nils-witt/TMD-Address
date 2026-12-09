@@ -1,7 +1,6 @@
 package api
 
 import (
-	"crypto/rand"
 	"crypto/rsa"
 	"net/http"
 	"net/http/httptest"
@@ -11,7 +10,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/golang-jwt/jwt/v5"
+	"nilswitt.dev/tmd-kit/oidcauth/oidctest"
 )
 
 const (
@@ -36,31 +35,17 @@ type readOnlyTestIssuers struct {
 	sign                 testSigner
 }
 
-func newTestKey(t *testing.T) *rsa.PrivateKey {
-	t.Helper()
-
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	return key
-}
-
 // readOnlyTestHandler is the auth chain of NewHandler around a handler that
 // answers 200 with the principal's subject in X-Subject.
 func readOnlyTestHandler(t *testing.T, proxy ProxyAuthConfig) (http.Handler, readOnlyTestIssuers) {
 	t.Helper()
 
-	iss := readOnlyTestIssuers{mainKey: newTestKey(t), readOnlyKey: newTestKey(t)}
-	iss.main = newFakeProvider(t, iss.mainKey).URL
-	iss.readOnly = newFakeProvider(t, iss.readOnlyKey).URL
+	readOnly := oidctest.New(t, testReadOnlyAudience)
+	main, oidc := newTestOIDC(t, "", readOnly.Issuer())
 
-	oidc, err := NewOIDCVerifier(t.Context(), OIDCConfig{
-		IssuerURL: iss.main, Audience: testAudience, ReadOnlyIssuerURLs: []string{"", iss.readOnly},
-	})
-	if err != nil {
-		t.Fatal(err)
+	iss := readOnlyTestIssuers{
+		main: main.Issuer(), readOnly: readOnly.Issuer(),
+		mainKey: main.Key, readOnlyKey: readOnly.Key,
 	}
 
 	inner := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -70,17 +55,9 @@ func readOnlyTestHandler(t *testing.T, proxy ProxyAuthConfig) (http.Handler, rea
 	})
 
 	iss.sign = func(issuer string, key *rsa.PrivateKey, aud string) string {
-		token := jwt.NewWithClaims(jwt.SigningMethodRS256, jwt.MapClaims{
+		return signTestToken(t, key, map[string]any{
 			issClaim: issuer, audClaim: aud, subClaim: testSubject, expClaim: time.Now().Add(time.Hour).Unix(),
 		})
-		token.Header["kid"] = testKID
-
-		s, err := token.SignedString(key)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		return s
 	}
 
 	return serveGin(proxyAuthMiddleware(proxy), authMiddleware(oidc, fakeAPITokens{}, nil), requireReadAccess, gin.WrapH(inner)), iss
@@ -136,32 +113,6 @@ func TestReadOnlyIssuer(t *testing.T) {
 
 			if rec.Code != tt.want {
 				t.Fatalf("status = %d, want %d (body %s)", rec.Code, tt.want, rec.Body)
-			}
-		})
-	}
-}
-
-func TestNewOIDCVerifierDuplicateReadOnlyIssuer(t *testing.T) {
-	t.Parallel()
-
-	main := newFakeProvider(t, newTestKey(t)).URL
-	other := newFakeProvider(t, newTestKey(t)).URL
-
-	tests := []struct {
-		name    string
-		readers []string
-	}{
-		{"main issuer", []string{main}},
-		{"twice", []string{other, other}},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			_, err := NewOIDCVerifier(t.Context(), OIDCConfig{IssuerURL: main, Audience: testAudience, ReadOnlyIssuerURLs: tt.readers})
-			if err == nil {
-				t.Fatal("want an error for a duplicate issuer")
 			}
 		})
 	}

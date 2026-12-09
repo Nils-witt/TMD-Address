@@ -3,15 +3,16 @@ package api
 import (
 	"context"
 	"errors"
-	"log"
+	"log/slog"
 	"net/http"
 	"strings"
 
+	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/gin-gonic/gin"
-	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 
 	"nilswitt.dev/tmd-address/internal/store"
+	"nilswitt.dev/tmd-kit/oidcauth"
 )
 
 type contextKey string
@@ -32,8 +33,9 @@ type principal struct {
 	// APITokenID is set when the request carried an API token rather than an
 	// OIDC token.
 	APITokenID *uuid.UUID
-	// Claims are the verified claims of an OIDC token; nil for API tokens.
-	Claims jwt.MapClaims
+	// OIDC is the verified OIDC token's principal; nil for API tokens and
+	// proxy-authenticated clients.
+	OIDC *oidcauth.Principal
 	// ReadOnly principals may only look addresses up (see readOnlyRoutes):
 	// OIDC tokens from a read-only issuer, and clients a trusted proxy
 	// authenticated.
@@ -46,6 +48,11 @@ func principalFrom(ctx context.Context) (principal, bool) {
 	return p, ok
 }
 
+// TokenVerifier verifies the provider's access tokens (*oidcauth.Verifier).
+type TokenVerifier interface {
+	Verify(ctx context.Context, rawToken string) (oidcauth.Principal, error)
+}
+
 // apiTokenAuthenticator resolves an API token secret to its stored token.
 type apiTokenAuthenticator interface {
 	Authenticate(ctx context.Context, secret string) (store.APIToken, error)
@@ -55,7 +62,7 @@ type apiTokenAuthenticator interface {
 // issued by the configured OpenID Connect provider, or an API token (told
 // apart by store.APITokenPrefix). An OIDC token a back-channel logout revoked
 // (revoked, nil for none) is refused.
-func authMiddleware(verifier *OIDCVerifier, tokens apiTokenAuthenticator, revoked TokenRevocations) gin.HandlerFunc {
+func authMiddleware(verifier TokenVerifier, tokens apiTokenAuthenticator, revoked TokenRevocations) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		// Authenticated by a trusted proxy already.
 		if _, ok := principalFrom(c.Request.Context()); ok {
@@ -72,15 +79,16 @@ func authMiddleware(verifier *OIDCVerifier, tokens apiTokenAuthenticator, revoke
 		if strings.HasPrefix(tokenString, store.APITokenPrefix) {
 			p, err = apiTokenPrincipal(c.Request.Context(), tokens, tokenString)
 		} else {
-			p, err = oidcPrincipal(verifier, tokenString)
-			if err == nil && tokenRevoked(revoked, p.Claims) {
+			p, err = oidcPrincipal(c.Request.Context(), verifier, tokenString)
+			if err == nil && tokenRevoked(revoked, p.OIDC) {
 				err = errSignedOut
 			}
 			// The response does not say why a token was rejected, so the
 			// log has to, or a misconfigured issuer or audience looks
 			// like any bad token. Expiry is routine and left out.
-			if err != nil && !errors.Is(err, jwt.ErrTokenExpired) {
-				log.Printf("OIDC token rejected: %v", err)
+			var expired *oidc.TokenExpiredError
+			if err != nil && !errors.As(err, &expired) {
+				slog.WarnContext(c.Request.Context(), "OIDC token rejected", "error", err)
 			}
 		}
 
@@ -100,17 +108,19 @@ func setPrincipal(c *gin.Context, p principal) {
 	c.Request = c.Request.WithContext(context.WithValue(c.Request.Context(), principalContextKey, p))
 }
 
-func oidcPrincipal(verifier *OIDCVerifier, tokenString string) (principal, error) {
-	claims, readOnly, err := verifier.verify(tokenString)
+func oidcPrincipal(ctx context.Context, verifier TokenVerifier, tokenString string) (principal, error) {
+	if verifier == nil {
+		return principal{}, oidcauth.ErrUnauthenticated
+	}
+
+	op, err := verifier.Verify(ctx, tokenString)
 	if err != nil {
 		return principal{}, err
 	}
 
 	// A token without "sub" still authenticates; only owning API tokens
 	// needs a subject (see requireTokenOwner).
-	sub, _ := claims.GetSubject()
-
-	return principal{Subject: sub, Name: displayName(claims, sub), Claims: claims, ReadOnly: readOnly}, nil
+	return principal{Subject: op.Subject, Name: displayName(op), OIDC: &op, ReadOnly: op.ReadOnly}, nil
 }
 
 func apiTokenPrincipal(ctx context.Context, tokens apiTokenAuthenticator, secret string) (principal, error) {
@@ -121,7 +131,7 @@ func apiTokenPrincipal(ctx context.Context, tokens apiTokenAuthenticator, secret
 	t, err := tokens.Authenticate(ctx, secret)
 	if err != nil {
 		if !errors.Is(err, store.ErrInvalidAPIToken) {
-			log.Printf("API token lookup failed: %v", err)
+			slog.ErrorContext(ctx, "API token lookup failed", "error", err)
 		}
 
 		return principal{}, err
@@ -131,14 +141,14 @@ func apiTokenPrincipal(ctx context.Context, tokens apiTokenAuthenticator, secret
 }
 
 // displayName picks the most readable name claim present, falling back to sub.
-func displayName(claims jwt.MapClaims, sub string) string {
-	for _, key := range []string{"preferred_username", "name", "email"} {
-		if v, ok := claims[key].(string); ok && v != "" {
+func displayName(p oidcauth.Principal) string {
+	for _, v := range []string{p.Username, p.Name, p.Email} {
+		if v != "" {
 			return v
 		}
 	}
 
-	return sub
+	return p.Subject
 }
 
 func bearerToken(r *http.Request) (string, error) {

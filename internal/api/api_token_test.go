@@ -1,8 +1,6 @@
 package api
 
 import (
-	"crypto/rand"
-	"crypto/rsa"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -10,9 +8,7 @@ import (
 	"os"
 	"strings"
 	"testing"
-	"time"
 
-	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 
 	"nilswitt.dev/tmd-address/internal/store"
@@ -39,32 +35,13 @@ func TestAPITokenFlow(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	provider := newFakeProvider(t, key)
-
-	oidc, err := NewOIDCVerifier(t.Context(), OIDCConfig{IssuerURL: provider.URL, Audience: testAudience})
-	if err != nil {
-		t.Fatal(err)
-	}
+	provider, oidc := newTestOIDC(t)
 
 	handler := NewHandler(Config{OIDC: oidc}, store.NewStreetStore(db), nil, nil, nil, store.NewAPITokenStore(db))
 
-	token := jwt.NewWithClaims(jwt.SigningMethodRS256, jwt.MapClaims{
-		"iss":    provider.URL,
-		"aud":    testAudience,
-		subClaim: "flow-" + uuid.NewString(),
-		"exp":    time.Now().Add(time.Hour).Unix(),
-	})
-	token.Header["kid"] = testKID
-
-	userJWT, err := token.SignedString(key)
-	if err != nil {
-		t.Fatal(err)
-	}
+	claims := provider.Claims()
+	claims[subClaim] = "flow-" + uuid.NewString()
+	userJWT := provider.Token(t, claims)
 
 	do := func(method, path, bearer, body string) *httptest.ResponseRecorder {
 		t.Helper()

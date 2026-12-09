@@ -68,7 +68,13 @@ the UI and http://localhost:8080/docs for the API.
 
 The image (`ghcr.io/nils-witt/tmd-address`) is distroless: it has no shell, so
 collectors mounted at `/collectors` must be static binaries. Its
-`HEALTHCHECK` runs `address healthcheck`, which calls `GET /api/version`.
+`HEALTHCHECK` runs `address healthcheck`, which calls `GET /health`.
+
+The probes need no token: `GET /health` (liveness), `GET /ready` (the
+database answers; 503 while shutting down) and `GET /api/status` (build and
+instance). On SIGTERM the server answers not ready and lets requests in
+flight finish. `GET /healthz` still works but needs a token and will be
+removed.
 
 ## Configuration
 
@@ -83,7 +89,6 @@ one.
 | `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `POSTGRES_SSLMODE` | `localhost`, `5432`, `address_serv`, `address_serv`, `address_serv`, `disable` | Connection settings when `DATABASE_URL` is unset |
 | `OIDC_ISSUER_URL` | required | Issuer whose access tokens may write |
 | `OIDC_AUDIENCE` | required | `aud` those tokens must carry |
-| `OIDC_JWKS_URL` | from discovery | Override of the issuer's JWKS URL |
 | `OIDC_CLIENT_ID` | `OIDC_AUDIENCE` | Public client the UI signs in with (redirect URIs `<base URL>/ui/callback`, post-logout `<base URL>/ui/login`) |
 | `OIDC_SCOPE` | `openid profile email` | Scopes the UI requests |
 | `OIDC_READONLY_ISSUER_URLS` | empty | Further issuers whose tokens (any audience) may only look addresses up, comma or space separated |
@@ -106,6 +111,8 @@ one.
 | `COLLECTOR_GEO_MAX_DISTANCE_M` | `100` | Geo objects without an address are attached to the nearest house number within this distance; `0` disables |
 | `COLLECTOR_RUN_HISTORY` | `50` | Runs kept per collector |
 | `TZ` | UTC in the image | Time zone of collector schedules without a `CRON_TZ=` prefix |
+| `LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
+| `LOG_FORMAT` | `json` | `json` or `text` |
 
 The settings a reverse proxy has to match (`TRUSTED_PROXIES`,
 `PROXY_AUTH_HEADER`, `CORS_ALLOWED_ORIGIN`) are explained in

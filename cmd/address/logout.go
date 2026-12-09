@@ -4,16 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"os"
 	"strings"
 	"time"
 
 	"gorm.io/gorm"
 
-	"nilswitt.dev/tmd-address/internal/logout"
-	"nilswitt.dev/tmd-address/internal/logoutbus"
 	"nilswitt.dev/tmd-address/internal/store"
+	"nilswitt.dev/tmd-kit/logout"
+	"nilswitt.dev/tmd-kit/logoutbus"
 )
 
 // logoutConfig is how back-channel logouts are kept and shared with the
@@ -55,28 +55,38 @@ func readLogoutConfig() (logoutConfig, error) {
 	return cfg, nil
 }
 
+// logoutOrigin names this server in the logouts it announces.
+const logoutOrigin = "address"
+
 // startLogouts loads the logouts still in effect and keeps them in sync for
 // as long as ctx lives; with AMQP_URL it also shares them with the other
-// services.
-func startLogouts(ctx context.Context, db *gorm.DB) (*logout.Service, error) {
+// services. verifier checks the back-channel logout tokens sent to this
+// server.
+func startLogouts(ctx context.Context, db *gorm.DB, verifier logout.TokenVerifier, host string) (*logout.Service, error) {
 	cfg, err := readLogoutConfig()
 	if err != nil {
 		return nil, err
 	}
 
-	deps := logout.Deps{Store: store.NewProviderLogoutStore(db), Retention: cfg.retention}
+	// tmd-address has no sessions of its own: a logout only revokes access
+	// tokens, and ends the collector event streams on their next ping.
+	deps := logout.Deps{
+		Origin:    logoutOrigin,
+		Verifier:  verifier,
+		Store:     store.NewProviderLogoutStore(db),
+		Retention: cfg.retention,
+	}
 
 	var bus *logoutbus.Bus
 
 	if cfg.amqpURL != "" {
-		host, _ := os.Hostname()
 		bus = logoutbus.New(logoutbus.Options{URL: cfg.amqpURL, Exchange: cfg.exchange, Queue: cfg.queue, Name: "tmd-address " + host})
 		deps.Broadcast = bus
 	} else {
-		log.Print("AMQP_URL is unset; back-channel logouts are not shared with the other services")
+		slog.Warn("AMQP_URL is unset; back-channel logouts are not shared with the other services")
 	}
 
-	logouts := logout.NewService(deps)
+	logouts := logout.New(deps)
 
 	loadCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()

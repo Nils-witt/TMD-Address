@@ -28,7 +28,6 @@ services:
       LISTEN_ADDR: ${LISTEN_ADDR}
       OIDC_ISSUER_URL: ${OIDC_ISSUER_URL}
       OIDC_AUDIENCE: ${OIDC_AUDIENCE}
-      OIDC_JWKS_URL: ${OIDC_JWKS_URL:-}
       OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
       OIDC_SCOPE: ${OIDC_SCOPE:-}
       # Read-only access for other apps' tokens and an mTLS proxy's clients.
@@ -54,6 +53,8 @@ services:
       COLLECTOR_RUN_HISTORY: ${COLLECTOR_RUN_HISTORY:-50}
       # Time zone of collector schedules without a CRON_TZ= prefix.
       TZ: ${TZ:-}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      LOG_FORMAT: ${LOG_FORMAT:-json}
     volumes:
       # The image has no shell or interpreters: collectors must be static
       # binaries.

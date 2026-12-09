@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"os"
 	"strings"
 	"sync"
@@ -188,13 +188,13 @@ func (r *Runner) execute(ctx context.Context, run store.CollectorRun, c store.Co
 	// Recording the outcome must not be cancelled with the run.
 	finished, err := r.store.FinishRun(context.WithoutCancel(ctx), run.ID, outcome, r.cfg.RunHistory)
 	if err != nil {
-		log.Printf("collector %s: record run %s: %v", c.ID, run.ID, err)
+		slog.ErrorContext(ctx, "collector run could not be recorded", "collector", c.ID, "run", run.ID, "error", err)
 		return
 	}
 
 	r.events.publish(finished)
 
-	log.Printf("collector %s: run %s %s", c.ID, run.ID, outcome.Status)
+	slog.InfoContext(ctx, "collector run finished", "collector", c.ID, "run", run.ID, "status", outcome.Status)
 }
 
 func (r *Runner) collectAndSync(ctx context.Context, run store.CollectorRun, c store.Collector) store.RunOutcome {
@@ -239,7 +239,7 @@ func (r *Runner) collectAndSync(ctx context.Context, run store.CollectorRun, c s
 	}
 
 	if err := r.store.SetRunPhase(ctx, run.ID, store.PhaseApplying); err != nil {
-		log.Printf("collector %s: run %s: record phase: %v", c.ID, run.ID, err)
+		slog.ErrorContext(ctx, "collector run phase could not be recorded", "collector", c.ID, "run", run.ID, "error", err)
 	} else {
 		run.Phase = new(store.PhaseApplying)
 		r.events.publish(run)
@@ -291,7 +291,7 @@ func (r *Runner) streamLog(ctx context.Context, run store.CollectorRun, buf *tai
 			}
 
 			if err := r.store.SetRunLog(ctx, run.ID, s); err != nil {
-				log.Printf("run %s: save the log: %v", run.ID, err)
+				slog.ErrorContext(ctx, "collector run log could not be saved", "run", run.ID, "error", err)
 				continue
 			}
 

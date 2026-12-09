@@ -1,7 +1,6 @@
 package api
 
 import (
-	"encoding/json"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -19,11 +18,4 @@ func serveGin(handlers ...gin.HandlerFunc) http.Handler {
 	engine.NoRoute(append([]gin.HandlerFunc{presetOK}, handlers...)...)
 
 	return engine
-}
-
-// writeTestJSON answers with v as JSON, for the fake servers that run
-// outside Gin.
-func writeTestJSON(w http.ResponseWriter, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(v)
 }

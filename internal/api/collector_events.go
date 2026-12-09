@@ -103,17 +103,17 @@ func handleCollectorEvents(runner *collector.Runner, revoked TokenRevocations) g
 		ctx := conn.CloseRead(c.Request.Context())
 
 		p, _ := principalFrom(c.Request.Context())
-		if exp, err := p.Claims.GetExpirationTime(); err == nil && exp != nil {
+		if p.OIDC != nil && !p.OIDC.ExpiresAt.IsZero() {
 			var cancel context.CancelFunc
 
-			ctx, cancel = context.WithDeadline(ctx, exp.Time)
+			ctx, cancel = context.WithDeadline(ctx, p.OIDC.ExpiresAt)
 			defer cancel()
 		}
 
 		runs, unsubscribe := runner.Subscribe()
 		defer unsubscribe()
 
-		signedOut := func() bool { return tokenRevoked(revoked, p.Claims) }
+		signedOut := func() bool { return tokenRevoked(revoked, p.OIDC) }
 		err = sendCollectorEvents(ctx, conn, runs, signedOut)
 
 		switch {

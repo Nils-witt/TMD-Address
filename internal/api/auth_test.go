@@ -5,10 +5,8 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
-	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
-	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -16,11 +14,12 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
-
-	"github.com/golang-jwt/jwt/v5"
+	"github.com/go-jose/go-jose/v4"
 	"github.com/google/uuid"
 
 	"nilswitt.dev/tmd-address/internal/store"
+	"nilswitt.dev/tmd-kit/oidcauth"
+	"nilswitt.dev/tmd-kit/oidcauth/oidctest"
 )
 
 // fakeAPITokens authenticates the secrets it holds as keys.
@@ -38,61 +37,57 @@ func (f fakeAPITokens) Authenticate(_ context.Context, secret string) (store.API
 const (
 	testAPIToken = store.APITokenPrefix + "test-secret"
 	testAudience = "address-serv"
-	testKID      = "test-key"
+	testClientID = "address-ui"
 	testSubject  = "user-1"
 	subClaim     = "sub"
+	groupsClaim  = "groups"
 )
 
-// newFakeProvider serves an OpenID discovery document and a JWKS holding the
-// public half of key.
-func newFakeProvider(t *testing.T, key *rsa.PrivateKey) *httptest.Server {
+// newTestOIDC starts a fake OpenID provider and a verifier that accepts its
+// access tokens for testAudience, its logout tokens for testClientID, and
+// the tokens of readOnlyIssuers as read-only.
+func newTestOIDC(t *testing.T, readOnlyIssuers ...string) (*oidctest.Provider, *oidcauth.Verifier) {
 	t.Helper()
 
-	mux := http.NewServeMux()
-	srv := httptest.NewServer(mux)
-	t.Cleanup(srv.Close)
+	provider := oidctest.New(t, testAudience)
 
-	mux.HandleFunc("GET /.well-known/openid-configuration", func(w http.ResponseWriter, _ *http.Request) {
-		writeTestJSON(w, map[string]string{
-			"issuer":   srv.URL,
-			"jwks_uri": srv.URL + "/jwks",
-		})
+	verifier, err := oidcauth.New(t.Context(), oidcauth.Options{
+		Issuer: provider.Issuer(), Audience: testAudience, ClientID: testClientID, ReadOnlyIssuers: readOnlyIssuers,
 	})
-	mux.HandleFunc("GET /jwks", func(w http.ResponseWriter, _ *http.Request) {
-		writeTestJSON(w, map[string]any{
-			"keys": []map[string]string{{
-				"kty": "RSA",
-				"kid": testKID,
-				"alg": "RS256",
-				"use": "sig",
-				"n":   base64.RawURLEncoding.EncodeToString(key.N.Bytes()),
-				"e":   base64.RawURLEncoding.EncodeToString(big.NewInt(int64(key.E)).Bytes()),
-			}},
-		})
-	})
+	if err != nil {
+		t.Fatal(err)
+	}
 
-	return srv
+	return provider, verifier
+}
+
+// accessClaims returns the claims of a valid access token of provider for
+// testSubject.
+func accessClaims(provider *oidctest.Provider) map[string]any {
+	c := provider.Claims()
+	c[subClaim] = testSubject
+
+	return c
+}
+
+// signTestToken signs claims with key under the key ID of the fake
+// providers, so a token signed with another provider's key reaches the
+// signature check.
+func signTestToken(t *testing.T, key *rsa.PrivateKey, claims map[string]any) string {
+	t.Helper()
+
+	return oidctest.TokenWith(t, jose.RS256, jose.JSONWebKey{Key: key, KeyID: "test-key"}, claims)
 }
 
 func TestAuthMiddleware(t *testing.T) {
 	t.Parallel()
-
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
-	if err != nil {
-		t.Fatal(err)
-	}
 
 	otherKey, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	provider := newFakeProvider(t, key)
-
-	oidc, err := NewOIDCVerifier(t.Context(), OIDCConfig{IssuerURL: provider.URL, Audience: testAudience})
-	if err != nil {
-		t.Fatal(err)
-	}
+	provider, oidc := newTestOIDC(t)
 
 	tokens := fakeAPITokens{testAPIToken: {ID: uuid.New(), OwnerSub: testSubject, OwnerName: "User One"}}
 
@@ -101,44 +96,19 @@ func TestAuthMiddleware(t *testing.T) {
 		writeJSON(c, http.StatusOK, map[string]any{subClaim: p.Subject})
 	})
 
-	validClaims := func() jwt.MapClaims {
-		return jwt.MapClaims{
-			"iss":    provider.URL,
-			"aud":    testAudience,
-			subClaim: testSubject,
-			"exp":    time.Now().Add(time.Hour).Unix(),
-		}
-	}
-
-	signRSA := func(k *rsa.PrivateKey, claims jwt.MapClaims) string {
-		token := jwt.NewWithClaims(jwt.SigningMethodRS256, claims)
-		token.Header["kid"] = testKID
-
-		s, err := token.SignedString(k)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		return s
-	}
-
-	signHMAC := func(secret []byte, claims jwt.MapClaims) string {
-		s, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(secret)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		return s
-	}
-
-	with := func(mutate func(jwt.MapClaims)) jwt.MapClaims {
-		c := validClaims()
+	with := func(mutate func(map[string]any)) map[string]any {
+		c := accessClaims(provider)
 		mutate(c)
 
 		return c
 	}
 
-	pubDER, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
+	signRSA := func(claims map[string]any) string { return provider.Token(t, claims) }
+	signHMAC := func(secret []byte, claims map[string]any) string {
+		return oidctest.TokenWith(t, jose.HS256, secret, claims)
+	}
+
+	pubDER, err := x509.MarshalPKIXPublicKey(&provider.Key.PublicKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,14 +120,14 @@ func TestAuthMiddleware(t *testing.T) {
 		token string
 		want  int
 	}{
-		{"oidc valid", signRSA(key, validClaims()), http.StatusOK},
-		{"oidc wrong audience", signRSA(key, with(func(c jwt.MapClaims) { c["aud"] = "other" })), http.StatusUnauthorized},
-		{"oidc wrong issuer", signRSA(key, with(func(c jwt.MapClaims) { c["iss"] = "https://evil.example" })), http.StatusUnauthorized},
-		{"oidc expired", signRSA(key, with(func(c jwt.MapClaims) { c["exp"] = time.Now().Add(-time.Hour).Unix() })), http.StatusUnauthorized},
-		{"oidc missing exp", signRSA(key, with(func(c jwt.MapClaims) { delete(c, "exp") })), http.StatusUnauthorized},
-		{"oidc wrong key", signRSA(otherKey, validClaims()), http.StatusUnauthorized},
-		{"hmac shared secret", signHMAC([]byte("test-secret"), validClaims()), http.StatusUnauthorized},
-		{"hmac signed with public key", signHMAC(pubPEM, validClaims()), http.StatusUnauthorized},
+		{"oidc valid", signRSA(accessClaims(provider)), http.StatusOK},
+		{"oidc wrong audience", signRSA(with(func(c map[string]any) { c["aud"] = "other" })), http.StatusUnauthorized},
+		{"oidc wrong issuer", signRSA(with(func(c map[string]any) { c["iss"] = "https://evil.example" })), http.StatusUnauthorized},
+		{"oidc expired", signRSA(with(func(c map[string]any) { c["exp"] = time.Now().Add(-time.Hour).Unix() })), http.StatusUnauthorized},
+		{"oidc missing exp", signRSA(with(func(c map[string]any) { delete(c, "exp") })), http.StatusUnauthorized},
+		{"oidc wrong key", signTestToken(t, otherKey, accessClaims(provider)), http.StatusUnauthorized},
+		{"hmac shared secret", signHMAC([]byte("a-shared-secret-of-thirty-two-bytes"), accessClaims(provider)), http.StatusUnauthorized},
+		{"hmac signed with public key", signHMAC(pubPEM, accessClaims(provider)), http.StatusUnauthorized},
 		{"garbage", "not-a-jwt", http.StatusUnauthorized},
 		{"api token valid", testAPIToken, http.StatusOK},
 		{"api token unknown", store.APITokenPrefix + "unknown", http.StatusUnauthorized},
@@ -188,22 +158,6 @@ func TestAuthMiddleware(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-func TestNewOIDCVerifierIssuerMismatch(t *testing.T) {
-	t.Parallel()
-
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	provider := newFakeProvider(t, key)
-
-	_, err = NewOIDCVerifier(t.Context(), OIDCConfig{IssuerURL: provider.URL + "/", Audience: testAudience})
-	if err == nil {
-		t.Fatal("expected issuer mismatch error")
 	}
 }
 

@@ -33,8 +33,10 @@ bearer token.
   for consistency with the other TMD services. tmd-address itself uses
   `TRUSTED_PROXIES` only to decide whose `PROXY_AUTH_HEADER` it accepts.
 - Send `Strict-Transport-Security`; tmd-address does not.
-- Use `GET /api/version` as the health check (no token needed). `/healthz`
-  needs a token.
+- Use `GET /ready` as the health check (no token needed): it answers 503
+  while the database is unreachable or the server is shutting down.
+  `GET /health` only says the process is up. `/healthz` needs a token and is
+  deprecated.
 - Not cache `/api/` responses: they depend on the caller's token.
 
 ## Rate limiting

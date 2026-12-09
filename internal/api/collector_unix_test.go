@@ -3,8 +3,6 @@
 package api
 
 import (
-	"crypto/rand"
-	"crypto/rsa"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -15,7 +13,6 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
-	"github.com/golang-jwt/jwt/v5"
 
 	"nilswitt.dev/tmd-address/internal/collector"
 	"nilswitt.dev/tmd-address/internal/store"
@@ -63,17 +60,7 @@ func newCollectorAPIFixture(t *testing.T) collectorAPIFixture {
 		}
 	}
 
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	provider := newFakeProvider(t, key)
-
-	oidc, err := NewOIDCVerifier(t.Context(), OIDCConfig{IssuerURL: provider.URL, Audience: testAudience})
-	if err != nil {
-		t.Fatal(err)
-	}
+	provider, oidc := newTestOIDC(t)
 
 	cs := store.NewCollectorStore(db)
 	runner := collector.NewRunner(cs, collector.Config{
@@ -86,19 +73,14 @@ func newCollectorAPIFixture(t *testing.T) collectorAPIFixture {
 		Collectors: CollectorConfig{Runner: runner, Store: cs, AdminGroup: adminGroup},
 	}, store.NewStreetStore(db), nil, nil, nil, store.NewAPITokenStore(db))
 
-	sign := func(groups ...any) string {
-		token := jwt.NewWithClaims(jwt.SigningMethodRS256, jwt.MapClaims{
-			"iss": provider.URL, "aud": testAudience, subClaim: testSubject, "name": "Ada",
-			"exp": time.Now().Add(time.Hour).Unix(), groupsClaim: groups,
-		})
-		token.Header["kid"] = testKID
+	sign := func(groups ...string) string {
+		claims := accessClaims(provider)
+		// Without a username, runs are credited to the name.
+		delete(claims, "preferred_username")
+		claims["name"] = "Ada"
+		claims[groupsClaim] = groups
 
-		s, err := token.SignedString(key)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		return s
+		return provider.Token(t, claims)
 	}
 
 	return collectorAPIFixture{

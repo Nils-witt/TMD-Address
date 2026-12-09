@@ -2,10 +2,9 @@ package api
 
 import (
 	"context"
-	"crypto/rand"
-	"crypto/rsa"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -15,26 +14,22 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/golang-jwt/jwt/v5"
-
-	"nilswitt.dev/tmd-address/internal/logout"
+	"nilswitt.dev/tmd-kit/logout"
 )
 
 const (
-	testClientID = "address-ui"
-	testSID      = "sid-1"
-	sidClaim     = "sid"
+	testSID  = "sid-1"
+	sidClaim = "sid"
 )
 
+// fakeLogoutReceiver records the token it gets and answers err.
 type fakeLogoutReceiver struct {
-	called bool
-	logout logout.Logout
-	err    error
+	token string
+	err   error
 }
 
-func (f *fakeLogoutReceiver) BackchannelLogout(_ context.Context, l logout.Logout) error {
-	f.called = true
-	f.logout = l
+func (f *fakeLogoutReceiver) BackchannelLogout(_ context.Context, rawToken string) error {
+	f.token = rawToken
 
 	return f.err
 }
@@ -43,59 +38,6 @@ type fakeRevocations struct{ subject, sid string }
 
 func (f fakeRevocations) Revoked(subject, sid string, _ time.Time) bool {
 	return subject == f.subject && (f.sid == "" || sid == f.sid)
-}
-
-type logoutFixture struct {
-	key      *rsa.PrivateKey
-	issuer   string
-	verifier *OIDCVerifier
-}
-
-func newLogoutFixture(t *testing.T) logoutFixture {
-	t.Helper()
-
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	provider := newFakeProvider(t, key)
-
-	v, err := NewOIDCVerifier(t.Context(), OIDCConfig{IssuerURL: provider.URL, Audience: testAudience, LogoutAudience: testClientID})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	return logoutFixture{key: key, issuer: provider.URL, verifier: v}
-}
-
-func (f logoutFixture) sign(t *testing.T, claims jwt.MapClaims) string {
-	t.Helper()
-
-	token := jwt.NewWithClaims(jwt.SigningMethodRS256, claims)
-	token.Header["kid"] = testKID
-
-	s, err := token.SignedString(f.key)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	return s
-}
-
-func (f logoutFixture) logoutClaims() jwt.MapClaims {
-	now := time.Now()
-
-	return jwt.MapClaims{
-		issClaim: f.issuer,
-		audClaim: testClientID,
-		subClaim: testSubject,
-		sidClaim: testSID,
-		"iat":    now.Unix(),
-		expClaim: now.Add(2 * time.Minute).Unix(),
-		"jti":    "jti-1",
-		"events": map[string]any{backchannelLogoutEvent: map[string]any{}},
-	}
 }
 
 func postLogout(t *testing.T, handler gin.HandlerFunc, token string) *httptest.ResponseRecorder {
@@ -115,46 +57,36 @@ func postLogout(t *testing.T, handler gin.HandlerFunc, token string) *httptest.R
 	return w
 }
 
+// TestBackchannelLogout covers the answers of the endpoint. Verifying the
+// logout token is logout.Service's job, tested in tmd-kit.
 func TestBackchannelLogout(t *testing.T) {
 	t.Parallel()
 
-	f := newLogoutFixture(t)
-	with := func(mutate func(jwt.MapClaims)) string {
-		c := f.logoutClaims()
-		mutate(c)
-
-		return f.sign(t, c)
-	}
-
 	tests := []struct {
-		name        string
-		token       string
-		wantStatus  int
-		wantSubject string
-		wantSID     string
+		name       string
+		token      string
+		err        error
+		wantStatus int
+		wantError  string
 	}{
-		{name: "sub and sid", token: f.sign(t, f.logoutClaims()), wantStatus: http.StatusOK, wantSubject: testSubject, wantSID: testSID},
-		{name: "sid only", token: with(func(c jwt.MapClaims) { delete(c, subClaim) }), wantStatus: http.StatusOK, wantSID: testSID},
-		{name: "sub only", token: with(func(c jwt.MapClaims) { delete(c, sidClaim) }), wantStatus: http.StatusOK, wantSubject: testSubject},
-		{name: "missing token", wantStatus: http.StatusBadRequest},
-		{name: "not a jwt", token: "garbage", wantStatus: http.StatusBadRequest},
-		{name: "access token audience", token: with(func(c jwt.MapClaims) { c[audClaim] = testAudience }), wantStatus: http.StatusBadRequest},
-		{name: "other issuer", token: with(func(c jwt.MapClaims) { c[issClaim] = "https://evil.example.com" }), wantStatus: http.StatusBadRequest},
-		{name: "expired", token: with(func(c jwt.MapClaims) { c[expClaim] = time.Now().Add(-time.Hour).Unix() }), wantStatus: http.StatusBadRequest},
-		{name: "missing iat", token: with(func(c jwt.MapClaims) { delete(c, "iat") }), wantStatus: http.StatusBadRequest},
-		{name: "missing jti", token: with(func(c jwt.MapClaims) { delete(c, "jti") }), wantStatus: http.StatusBadRequest},
-		{name: "neither sub nor sid", token: with(func(c jwt.MapClaims) { delete(c, subClaim); delete(c, sidClaim) }), wantStatus: http.StatusBadRequest},
-		{name: "missing events", token: with(func(c jwt.MapClaims) { delete(c, "events") }), wantStatus: http.StatusBadRequest},
-		{name: "event is no object", token: with(func(c jwt.MapClaims) { c["events"] = map[string]any{backchannelLogoutEvent: true} }), wantStatus: http.StatusBadRequest},
-		{name: "empty nonce", token: with(func(c jwt.MapClaims) { c["nonce"] = "" }), wantStatus: http.StatusBadRequest},
+		{name: "applied", token: "logout-token", wantStatus: http.StatusOK},
+		{name: "missing token", wantStatus: http.StatusBadRequest, wantError: "invalid_request"},
+		{
+			name: "rejected token", token: "logout-token", err: fmt.Errorf("%w: expired", logout.ErrInvalid),
+			wantStatus: http.StatusBadRequest, wantError: "invalid_request",
+		},
+		{
+			name: "not applied", token: "logout-token", err: errors.New("db down"),
+			wantStatus: http.StatusBadRequest, wantError: "server_error",
+		},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			receiver := &fakeLogoutReceiver{}
-			w := postLogout(t, handleBackchannelLogout(f.verifier, receiver), tc.token)
+			receiver := &fakeLogoutReceiver{err: tc.err}
+			w := postLogout(t, handleBackchannelLogout(receiver), tc.token)
 
 			if w.Code != tc.wantStatus {
 				t.Fatalf("status = %d, want %d (body %q)", w.Code, tc.wantStatus, w.Body.String())
@@ -164,35 +96,15 @@ func TestBackchannelLogout(t *testing.T) {
 				t.Errorf("Cache-Control = %q, want no-store", w.Header().Get("Cache-Control"))
 			}
 
-			if tc.wantStatus != http.StatusOK {
-				if receiver.called {
-					t.Fatal("a rejected logout token was applied")
-				}
-
-				assertLogoutError(t, w, "invalid_request")
-
-				return
+			if receiver.token != tc.token {
+				t.Errorf("receiver got token %q, want %q", receiver.token, tc.token)
 			}
 
-			got := receiver.logout
-			if got.Subject != tc.wantSubject || got.SID != tc.wantSID || got.ID != logout.ID(f.issuer, "jti-1") || got.IssuedAt.IsZero() {
-				t.Fatalf("logout = %+v, want subject %q and sid %q", got, tc.wantSubject, tc.wantSID)
+			if tc.wantError != "" {
+				assertLogoutError(t, w, tc.wantError)
 			}
 		})
 	}
-}
-
-func TestBackchannelLogoutFailure(t *testing.T) {
-	t.Parallel()
-
-	f := newLogoutFixture(t)
-	w := postLogout(t, handleBackchannelLogout(f.verifier, &fakeLogoutReceiver{err: errors.New("db down")}), f.sign(t, f.logoutClaims()))
-
-	if w.Code != http.StatusBadRequest {
-		t.Fatalf("status = %d, want 400", w.Code)
-	}
-
-	assertLogoutError(t, w, "server_error")
 }
 
 func assertLogoutError(t *testing.T, w *httptest.ResponseRecorder, want string) {
@@ -210,14 +122,14 @@ func assertLogoutError(t *testing.T, w *httptest.ResponseRecorder, want string) 
 func TestAuthMiddlewareRefusesRevokedTokens(t *testing.T) {
 	t.Parallel()
 
-	f := newLogoutFixture(t)
-	handler := serveGin(authMiddleware(f.verifier, nil, fakeRevocations{subject: testSubject, sid: testSID}))
+	provider, verifier := newTestOIDC(t)
+	handler := serveGin(authMiddleware(verifier, nil, fakeRevocations{subject: testSubject, sid: testSID}))
 
 	access := func(sid string) string {
-		return f.sign(t, jwt.MapClaims{
-			issClaim: f.issuer, audClaim: testAudience, subClaim: testSubject, sidClaim: sid,
-			"iat": time.Now().Unix(), expClaim: time.Now().Add(time.Hour).Unix(),
-		})
+		c := accessClaims(provider)
+		c[sidClaim] = sid
+
+		return provider.Token(t, c)
 	}
 
 	tests := []struct {

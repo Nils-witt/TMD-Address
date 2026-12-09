@@ -36,9 +36,66 @@ tags:
   - name: docs
 
 paths:
+  /health:
+    get:
+      summary: Liveness check
+      description: The process is up and serving HTTP. No dependency is checked (tmd-kit).
+      operationId: getHealth
+      tags: [health]
+      security: []
+      responses:
+        "200":
+          description: Server is up
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+
+  /ready:
+    get:
+      summary: Readiness check
+      description: >-
+        Whether this instance should get requests: its database answers. A
+        stopping instance answers 503 (tmd-kit).
+      operationId: getReady
+      tags: [health]
+      security: []
+      responses:
+        "200":
+          description: The instance is ready
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Ready"
+        "503":
+          description: The instance is shutting down or its database is unreachable
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+
+  /api/status:
+    get:
+      summary: Build and instance
+      description: The build of the running binary and the instance answering, as every TMD service reports it (tmd-kit).
+      operationId: getStatus
+      tags: [health]
+      security: []
+      responses:
+        "200":
+          description: Build information and the instance
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Status"
+
   /healthz:
     get:
-      summary: Health check
+      summary: Health check (deprecated)
+      description: >-
+        Superseded by /health, /ready and /api/status, which need no token;
+        to be removed.
+      deprecated: true
       operationId: healthCheck
       tags: [health]
       responses:
@@ -2936,6 +2993,59 @@ components:
         go_version:
           type: string
           example: go1.27.3
+    Health:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          example: ok
+    Ready:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          example: ready
+        instance:
+          type: string
+          description: The host name of the answering instance.
+    Status:
+      type: object
+      required: [version, commit, instance]
+      properties:
+        version:
+          type: string
+          description: Release tag, or "dev" when unknown.
+          example: v1.2.3
+        commit:
+          type: string
+        commit_time:
+          type: string
+        build_time:
+          type: string
+        modified:
+          type: boolean
+        go_version:
+          type: string
+        instance:
+          type: string
+          description: The host name of the answering instance.
+    Problem:
+      type: object
+      description: RFC 9457 problem details.
+      required: [type, title, status]
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
     Error:
       type: object
       required: [error]

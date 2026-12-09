@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"net/url"
 	"os"
 	"slices"
@@ -13,9 +13,9 @@ import (
 
 	"gorm.io/gorm"
 
-	"nilswitt.dev/tmd-address/internal/servicebus"
 	"nilswitt.dev/tmd-address/internal/store"
 	"nilswitt.dev/tmd-kit/buildinfo"
+	"nilswitt.dev/tmd-kit/servicebus"
 )
 
 // discoveryServiceName is what tmd-address announces itself as.
@@ -77,7 +77,7 @@ func readDiscoveryConfig() (discoveryConfig, error) {
 // startDiscovery announces tmd-address on the broker at amqpURL and
 // answers the token requests of the allowed services, until ctx is done.
 // It does nothing without SERVICE_DISCOVERY_SECRET or AMQP_URL.
-func startDiscovery(ctx context.Context, db *gorm.DB, amqpURL string, build buildinfo.Info) error {
+func startDiscovery(ctx context.Context, db *gorm.DB, amqpURL string, build buildinfo.Info, host string) error {
 	cfg, err := readDiscoveryConfig()
 	if err != nil {
 		return err
@@ -88,11 +88,9 @@ func startDiscovery(ctx context.Context, db *gorm.DB, amqpURL string, build buil
 	}
 
 	if amqpURL == "" {
-		log.Print("SERVICE_DISCOVERY_SECRET is set but AMQP_URL is not; service discovery is off")
+		slog.Warn("SERVICE_DISCOVERY_SECRET is set but AMQP_URL is not; service discovery is off")
 		return nil
 	}
-
-	host, _ := os.Hostname()
 
 	bus, err := servicebus.New(servicebus.Options{
 		URL:    amqpURL,
@@ -112,7 +110,7 @@ func startDiscovery(ctx context.Context, db *gorm.DB, amqpURL string, build buil
 
 	go bus.Run(ctx)
 
-	log.Printf("service discovery on: announcing %s, tokens for %s", cfg.url, strings.Join(cfg.clients, ", "))
+	slog.Info("service discovery on", "url", cfg.url, "token_clients", strings.Join(cfg.clients, ", "))
 
 	return nil
 }
@@ -131,11 +129,11 @@ func tokenIssuer(tokens serviceTokenStore, clients []string, ttl time.Duration) 
 
 		t, secret, err := tokens.ReplaceServiceToken(ctx, req.Client, req.ClientInstance, ttl)
 		if err != nil {
-			log.Printf("service discovery: issuing a token to %s failed: %v", req.Client, err)
+			slog.ErrorContext(ctx, "service discovery: issuing a token failed", "client", req.Client, "error", err)
 			return "", time.Time{}, errors.New("issuing the token failed")
 		}
 
-		log.Printf("service discovery: issued token %s… to %q instance %q", t.Prefix, req.Client, req.ClientInstance)
+		slog.InfoContext(ctx, "service discovery: issued a token", "prefix", t.Prefix, "client", req.Client, "client_instance", req.ClientInstance)
 
 		var expiresAt time.Time
 		if t.ExpiresAt != nil {

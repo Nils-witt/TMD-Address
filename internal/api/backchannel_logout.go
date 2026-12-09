@@ -3,29 +3,25 @@ package api
 import (
 	"context"
 	"errors"
-	"fmt"
-	"log"
+	"log/slog"
 	"net/http"
 	"time"
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/golang-jwt/jwt/v5"
-
-	"nilswitt.dev/tmd-address/internal/logout"
+	"nilswitt.dev/tmd-kit/logout"
+	"nilswitt.dev/tmd-kit/oidcauth"
 )
-
-// backchannelLogoutEvent in the "events" claim tells a logout token apart
-// from any other JWT the provider signs for this client.
-const backchannelLogoutEvent = "http://schemas.openid.net/event/backchannel-logout"
 
 // maxLogoutRequestBytes caps the body of a request that stays
 // unauthenticated until its logout token is verified.
 const maxLogoutRequestBytes = 64 << 10
 
-// LogoutReceiver applies a verified back-channel logout (logout.Service).
+// LogoutReceiver verifies a back-channel logout token and applies the logout
+// it announces (logout.Service). Errors wrap logout.ErrInvalid for a token
+// that is not accepted.
 type LogoutReceiver interface {
-	BackchannelLogout(ctx context.Context, l logout.Logout) error
+	BackchannelLogout(ctx context.Context, rawToken string) error
 }
 
 // TokenRevocations tells which access tokens a sign-out at the provider
@@ -37,59 +33,12 @@ type TokenRevocations interface {
 // errSignedOut rejects an OIDC token a back-channel logout revoked.
 var errSignedOut = errors.New("token revoked: the user signed out")
 
-// VerifyLogoutToken validates a back-channel logout token of the main issuer
-// as section 2.6 of OpenID Connect Back-Channel Logout 1.0 requires:
-// signature, alg, iss, aud (the client ID), exp and iat, the logout event, a
-// jti, sub or sid, and no nonce.
-func (v *OIDCVerifier) VerifyLogoutToken(tokenString string) (logout.Logout, error) {
-	claims := jwt.MapClaims{}
-
-	token, err := v.logout.ParseWithClaims(tokenString, claims, v.keys.Keyfunc)
-	if err != nil {
-		return logout.Logout{}, fmt.Errorf("verify: %w", err)
-	}
-
-	if !token.Valid {
-		return logout.Logout{}, errors.New("token is not valid")
-	}
-
-	return logoutFromClaims(claims)
-}
-
-func logoutFromClaims(claims jwt.MapClaims) (logout.Logout, error) {
-	iat, err := claims.GetIssuedAt()
-	if err != nil || iat == nil {
-		return logout.Logout{}, errors.New("missing iat claim")
-	}
-
-	iss, _ := claims.GetIssuer()
-	sub, _ := claims.GetSubject()
-	jti, _ := claims["jti"].(string)
-	sid, _ := claims["sid"].(string)
-	events, _ := claims["events"].(map[string]any)
-	_, isObject := events[backchannelLogoutEvent].(map[string]any)
-	_, hasNonce := claims["nonce"]
-
-	switch {
-	case jti == "":
-		return logout.Logout{}, errors.New("missing jti claim")
-	case sub == "" && sid == "":
-		return logout.Logout{}, errors.New("neither sub nor sid claim present")
-	case !isObject:
-		return logout.Logout{}, errors.New("events claim lacks the back-channel logout event")
-	case hasNonce:
-		return logout.Logout{}, errors.New("nonce claim present")
-	}
-
-	return logout.Logout{ID: logout.ID(iss, jti), Issuer: iss, Subject: sub, SID: sid, IssuedAt: iat.Time}, nil
-}
-
 // handleBackchannelLogout serves POST /auth/backchannel-logout (OpenID
 // Connect Back-Channel Logout 1.0). The provider calls it when a user's
 // session there ends; the logout token is the only authentication. As the
 // spec requires, it answers 200 or 400 with an OAuth-style JSON error,
 // neither cacheable.
-func handleBackchannelLogout(verifier *OIDCVerifier, logouts LogoutReceiver) gin.HandlerFunc {
+func handleBackchannelLogout(logouts LogoutReceiver) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		c.Writer.Header().Set("Cache-Control", "no-store")
 
@@ -101,22 +50,18 @@ func handleBackchannelLogout(verifier *OIDCVerifier, logouts LogoutReceiver) gin
 			return
 		}
 
-		l, err := verifier.VerifyLogoutToken(rawToken)
-		if err != nil {
-			log.Printf("back-channel logout token rejected: %v", err)
+		err := logouts.BackchannelLogout(c.Request.Context(), rawToken)
+
+		switch {
+		case err == nil:
+			c.Status(http.StatusOK)
+		case errors.Is(err, logout.ErrInvalid):
+			slog.WarnContext(c.Request.Context(), "back-channel logout token rejected", "error", err)
 			writeLogoutError(c, "invalid_request", "invalid logout_token")
-
-			return
-		}
-
-		if err := logouts.BackchannelLogout(c.Request.Context(), l); err != nil {
-			log.Printf("back-channel logout failed: %v", err)
+		default:
+			slog.ErrorContext(c.Request.Context(), "back-channel logout failed", "error", err)
 			writeLogoutError(c, "server_error", "the logout could not be applied")
-
-			return
 		}
-
-		c.Status(http.StatusOK)
 	}
 }
 
@@ -125,19 +70,11 @@ func writeLogoutError(c *gin.Context, code, description string) {
 }
 
 // tokenRevoked reports whether a back-channel logout revoked the OIDC token
-// with claims.
-func tokenRevoked(revoked TokenRevocations, claims jwt.MapClaims) bool {
-	if revoked == nil || claims == nil {
+// of p; nil (not an OIDC token) never is.
+func tokenRevoked(revoked TokenRevocations, p *oidcauth.Principal) bool {
+	if revoked == nil || p == nil {
 		return false
 	}
 
-	sub, _ := claims.GetSubject()
-	sid, _ := claims["sid"].(string)
-
-	var issuedAt time.Time
-	if iat, err := claims.GetIssuedAt(); err == nil && iat != nil {
-		issuedAt = iat.Time
-	}
-
-	return revoked.Revoked(sub, sid, issuedAt)
+	return revoked.Revoked(p.Subject, p.SID, p.IssuedAt)
 }

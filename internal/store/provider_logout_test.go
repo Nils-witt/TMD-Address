@@ -4,9 +4,9 @@ import (
 	"testing"
 	"time"
 
-	"nilswitt.dev/tmd-address/internal/logout"
 	"nilswitt.dev/tmd-address/internal/store"
 	"nilswitt.dev/tmd-address/internal/store/storetest"
+	"nilswitt.dev/tmd-kit/logout"
 )
 
 func TestProviderLogoutStore(t *testing.T) {
@@ -18,29 +18,29 @@ func TestProviderLogoutStore(t *testing.T) {
 	l := logout.Logout{ID: "l1", Issuer: "https://idp/", Subject: "alice", SID: "s1", IssuedAt: now, Origin: "address"}
 	received := logout.Logout{ID: "l2", Issuer: "https://idp/", SID: "s2", IssuedAt: now.Add(-48 * time.Hour), Origin: "api"}
 
-	if added, err := s.AddProviderLogout(ctx, l, true); err != nil || !added {
+	if added, err := s.Add(ctx, l, true); err != nil || !added {
 		t.Fatalf("AddProviderLogout = %v, %v", added, err)
 	}
 
-	if added, err := s.AddProviderLogout(ctx, l, true); err != nil || added {
+	if added, err := s.Add(ctx, l, true); err != nil || added {
 		t.Fatalf("AddProviderLogout again = %v, %v; want not added", added, err)
 	}
 
-	if _, err := s.AddProviderLogout(ctx, received, false); err != nil {
+	if _, err := s.Add(ctx, received, false); err != nil {
 		t.Fatal(err)
 	}
 
 	assertOutbox(t, s, l)
 
-	if list, err := s.ProviderLogoutsSince(ctx, now.Add(-time.Hour)); err != nil || len(list) != 1 || list[0].ID != "l1" {
+	if list, err := s.Since(ctx, now.Add(-time.Hour)); err != nil || len(list) != 1 || list[0].ID != "l1" {
 		t.Fatalf("ProviderLogoutsSince = %+v, %v", list, err)
 	}
 
-	if err := s.DeleteProviderLogoutsBefore(ctx, now.Add(-time.Hour)); err != nil {
+	if err := s.DeleteBefore(ctx, now.Add(-time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 
-	if list, err := s.ProviderLogoutsSince(ctx, time.Time{}); err != nil || len(list) != 1 {
+	if list, err := s.Since(ctx, time.Time{}); err != nil || len(list) != 1 {
 		t.Fatalf("after DeleteProviderLogoutsBefore: %+v, %v", list, err)
 	}
 }
@@ -50,7 +50,7 @@ func TestProviderLogoutStore(t *testing.T) {
 func assertOutbox(t *testing.T, s *store.ProviderLogoutStore, l logout.Logout) {
 	t.Helper()
 
-	pending, err := s.UnannouncedProviderLogouts(t.Context())
+	pending, err := s.Unannounced(t.Context())
 	if err != nil || len(pending) != 1 {
 		t.Fatalf("UnannouncedProviderLogouts = %+v, %v", pending, err)
 	}
@@ -59,11 +59,11 @@ func assertOutbox(t *testing.T, s *store.ProviderLogoutStore, l logout.Logout) {
 		t.Fatalf("unannounced %+v, want %+v", got, l)
 	}
 
-	if err := s.MarkProviderLogoutAnnounced(t.Context(), l.ID); err != nil {
+	if err := s.MarkAnnounced(t.Context(), l.ID); err != nil {
 		t.Fatal(err)
 	}
 
-	if pending, err := s.UnannouncedProviderLogouts(t.Context()); err != nil || len(pending) != 0 {
+	if pending, err := s.Unannounced(t.Context()); err != nil || len(pending) != 0 {
 		t.Fatalf("after marking announced: %+v, %v", pending, err)
 	}
 }

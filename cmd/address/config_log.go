@@ -1,7 +1,7 @@
 package main
 
 import (
-	"log"
+	"log/slog"
 	"net/url"
 	"os"
 	"strconv"
@@ -59,7 +59,6 @@ func configEntries() []configEntry {
 		{key: "OIDC_ISSUER_URL"},
 		{key: "OIDC_AUDIENCE"},
 		{key: "OIDC_READONLY_ISSUER_URLS"},
-		{key: "OIDC_JWKS_URL", def: "from OpenID discovery"},
 		{key: "OIDC_CLIENT_ID", def: "OIDC_AUDIENCE"},
 		{key: "OIDC_SCOPE", def: defaultOIDCScope},
 		{key: "OIDC_LOGOUT_AUDIENCE", def: "OIDC_CLIENT_ID"},
@@ -80,6 +79,8 @@ func configEntries() []configEntry {
 		{key: "COLLECTOR_TIMEOUT", def: defaultCollectorTimeout},
 		{key: "COLLECTOR_GEO_MAX_DISTANCE_M", def: defaultCollectorGeoMaxM},
 		{key: "COLLECTOR_RUN_HISTORY", def: defaultCollectorRuns},
+		{key: "LOG_LEVEL", def: "info"},
+		{key: "LOG_FORMAT", def: "json"},
 		{key: "TZ", def: "system time zone"},
 	}
 }
@@ -88,8 +89,7 @@ func configEntries() []configEntry {
 // shows what it runs with. Secrets are masked.
 func logConfig() {
 	for _, e := range configEntries() {
-		//nolint:gosec // G706: formatConfigEntry quotes the value, so it can't inject lines.
-		log.Print("config: " + formatConfigEntry(e, os.Getenv(e.key)))
+		slog.Info("config", "setting", formatConfigEntry(e, os.Getenv(e.key)))
 	}
 }
 

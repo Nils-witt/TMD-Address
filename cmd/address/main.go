@@ -5,17 +5,20 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"net/http"
 	"net/netip"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 	"unicode"
 
 	"github.com/joho/godotenv"
+	"gorm.io/gorm"
 
 	"nilswitt.dev/tmd-address/frontend"
 	"nilswitt.dev/tmd-address/internal/api"
@@ -23,29 +26,73 @@ import (
 	"nilswitt.dev/tmd-address/internal/collector"
 	"nilswitt.dev/tmd-address/internal/store"
 	"nilswitt.dev/tmd-kit/buildinfo"
+	"nilswitt.dev/tmd-kit/health"
+	"nilswitt.dev/tmd-kit/logging"
+	"nilswitt.dev/tmd-kit/oidcauth"
 )
 
+// shutdownTimeout bounds how long requests in flight may finish after
+// SIGTERM.
+const shutdownTimeout = 15 * time.Second
+
 func main() {
-	if len(os.Args) > 1 && os.Args[1] == "healthcheck" {
-		runHealthcheck()
-		return
+	if len(os.Args) > 1 && os.Args[1] == health.CommandName {
+		os.Exit(health.Command(os.Stderr, "LISTEN_ADDR", defaultListenAddr))
+	}
+
+	dotenvErr := godotenv.Load()
+
+	logCfg, err := loggingConfig()
+	if err != nil {
+		fatal("invalid configuration", err)
+	}
+
+	// Also routes the log package, used by dependencies, through the logger.
+	slog.SetDefault(logging.New(os.Stderr, logCfg))
+
+	if dotenvErr != nil {
+		slog.Info("no .env file found, relying on environment variables")
 	}
 
 	if err := run(); err != nil {
-		log.Fatal(err)
+		fatal("server failed", err)
 	}
 }
 
-func run() error {
-	if err := godotenv.Load(); err != nil {
-		log.Print("no .env file found, relying on environment variables")
+func fatal(msg string, err error) {
+	slog.Error(msg, "error", err)
+	os.Exit(1)
+}
+
+// loggingConfig reads LOG_LEVEL (default info) and LOG_FORMAT (default
+// json).
+func loggingConfig() (logging.Config, error) {
+	cfg := logging.Config{Level: slog.LevelInfo, Format: logging.FormatJSON}
+
+	if v := os.Getenv("LOG_LEVEL"); v != "" {
+		if err := cfg.Level.UnmarshalText([]byte(v)); err != nil {
+			return logging.Config{}, fmt.Errorf("LOG_LEVEL: %w", err)
+		}
 	}
 
+	if v := os.Getenv("LOG_FORMAT"); v != "" {
+		if err := cfg.Format.UnmarshalText([]byte(v)); err != nil {
+			return logging.Config{}, fmt.Errorf("LOG_FORMAT: %w", err)
+		}
+	}
+
+	return cfg, nil
+}
+
+func run() error {
 	build := buildinfo.Get()
-	log.Printf("address %s (%s)", build.Version, build.Commit)
+	slog.Info("starting address", "version", build.Version, "commit", build.Commit)
 	logConfig()
 
-	ctx := context.Background()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	instance, _ := os.Hostname()
 
 	oidc, err := oidcVerifier(ctx)
 	if err != nil {
@@ -77,14 +124,16 @@ func run() error {
 		return err
 	}
 
-	logouts, err := startLogouts(ctx, db)
+	logouts, err := startLogouts(ctx, db, oidc, instance)
 	if err != nil {
 		return err
 	}
 
-	if err := startDiscovery(ctx, db, strings.TrimSpace(os.Getenv("AMQP_URL")), build); err != nil {
+	if err := startDiscovery(ctx, db, strings.TrimSpace(os.Getenv("AMQP_URL")), build, instance); err != nil {
 		return err
 	}
+
+	ready := health.NewReadiness(instance, health.Check{Name: "database", Check: pingDatabase(db)})
 
 	handler := api.NewHandler(
 		api.Config{
@@ -97,6 +146,8 @@ func run() error {
 			UIConfig:          uiConfig(build),
 			Collectors:        collectors,
 			Build:             build,
+			Ready:             ready,
+			Status:            health.NewStatus(build, instance),
 			Logouts:           logouts,
 			Revocations:       logouts,
 		},
@@ -117,9 +168,50 @@ func run() error {
 		IdleTimeout:       120 * time.Second,
 	}
 
-	log.Printf("listening on %s", addr)
+	return serve(ctx, server, ready)
+}
 
-	return server.ListenAndServe()
+// serve runs server until ctx is done, then stops taking new requests and
+// lets those in flight finish. /ready answers 503 from then on, so a load
+// balancer stops sending requests first.
+func serve(ctx context.Context, server *http.Server, ready *health.Readiness) error {
+	errs := make(chan error, 1)
+
+	go func() {
+		slog.Info("listening", "addr", server.Addr)
+
+		errs <- server.ListenAndServe()
+	}()
+
+	select {
+	case err := <-errs:
+		return err
+	case <-ctx.Done():
+	}
+
+	slog.Info("shutting down")
+	ready.Drain()
+
+	shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
+	defer cancel()
+
+	if err := server.Shutdown(shutdownCtx); err != nil {
+		return fmt.Errorf("shut down: %w", err)
+	}
+
+	return nil
+}
+
+// pingDatabase is the readiness check of the database.
+func pingDatabase(db *gorm.DB) func(context.Context) error {
+	return func(ctx context.Context) error {
+		sqlDB, err := db.DB()
+		if err != nil {
+			return fmt.Errorf("database handle: %w", err)
+		}
+
+		return sqlDB.PingContext(ctx)
+	}
 }
 
 // setUpCollectors configures the collector runner from the COLLECTOR*
@@ -128,7 +220,7 @@ func run() error {
 // fatal: it can be fixed and reloaded from the UI.
 func setUpCollectors(ctx context.Context, cs *store.CollectorStore) (api.CollectorConfig, error) {
 	if !collector.Supported {
-		log.Print("collectors are not supported on this OS; their routes are disabled")
+		slog.Warn("collectors are not supported on this OS; their routes are disabled")
 		return api.CollectorConfig{}, nil
 	}
 
@@ -140,16 +232,16 @@ func setUpCollectors(ctx context.Context, cs *store.CollectorStore) (api.Collect
 	if n, err := cs.FailInterruptedRuns(ctx); err != nil {
 		return api.CollectorConfig{}, fmt.Errorf("failed to recover collector runs: %w", err)
 	} else if n > 0 {
-		log.Printf("marked %d collector runs interrupted by the last shutdown as failed", n)
+		slog.Warn("marked collector runs interrupted by the last shutdown as failed", "runs", n)
 	}
 
 	runner := collector.NewRunner(cs, cfg)
 
 	found, err := runner.Reload(ctx)
 	if err != nil {
-		log.Printf("collectors: %v", err)
+		slog.Error("collectors could not be scanned", "dir", cfg.Dir, "error", err)
 	} else {
-		log.Printf("collectors: %d known, folder %s", len(found), cfg.Dir)
+		slog.Info("collectors scanned", "known", len(found), "dir", cfg.Dir)
 	}
 
 	// The scheduler lives as long as the process; runs it started are
@@ -158,7 +250,7 @@ func setUpCollectors(ctx context.Context, cs *store.CollectorStore) (api.Collect
 
 	adminGroup := os.Getenv("COLLECTOR_ADMIN_GROUP")
 	if adminGroup == "" {
-		log.Print("COLLECTOR_ADMIN_GROUP is unset; nobody can manage collectors")
+		slog.Warn("COLLECTOR_ADMIN_GROUP is unset; nobody can manage collectors")
 	}
 
 	return api.CollectorConfig{Runner: runner, Store: cs, AdminGroup: adminGroup}, nil
@@ -195,27 +287,50 @@ func collectorConfig() (collector.Config, error) {
 	return cfg, nil
 }
 
-// oidcVerifier returns a verifier for tokens issued by the OpenID Connect
-// provider at OIDC_ISSUER_URL.
-func oidcVerifier(ctx context.Context) (*api.OIDCVerifier, error) {
-	issuer := os.Getenv("OIDC_ISSUER_URL")
-	if issuer == "" {
-		return nil, errors.New("OIDC_ISSUER_URL environment variable must be set")
+// oidcVerifierTimeout bounds the discovery of every issuer at startup.
+const oidcVerifierTimeout = 15 * time.Second
+
+// oidcVerifier returns a verifier for the tokens of the OpenID Connect
+// provider at OIDC_ISSUER_URL, and of OIDC_READONLY_ISSUER_URLS.
+func oidcVerifier(ctx context.Context) (*oidcauth.Verifier, error) {
+	opts, err := oidcOptions()
+	if err != nil {
+		return nil, err
 	}
 
-	verifier, err := api.NewOIDCVerifier(ctx, api.OIDCConfig{
-		IssuerURL:          issuer,
-		Audience:           os.Getenv("OIDC_AUDIENCE"),
-		ReadOnlyIssuerURLs: splitList(os.Getenv("OIDC_READONLY_ISSUER_URLS")),
-		JWKSURL:            os.Getenv("OIDC_JWKS_URL"),
-		// Logout tokens are issued to the client, like the UI's tokens.
-		LogoutAudience: getenvDefault("OIDC_LOGOUT_AUDIENCE", os.Getenv("OIDC_CLIENT_ID")),
-	})
+	if os.Getenv("OIDC_JWKS_URL") != "" {
+		slog.Warn("ignoring OIDC_JWKS_URL: the key set is always found via OpenID discovery")
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, oidcVerifierTimeout)
+	defer cancel()
+
+	verifier, err := oidcauth.New(ctx, opts)
 	if err != nil {
 		return nil, fmt.Errorf("failed to set up OIDC: %w", err)
 	}
 
 	return verifier, nil
+}
+
+// oidcOptions maps the OIDC_* variables to the verifier's options.
+func oidcOptions() (oidcauth.Options, error) {
+	opts := oidcauth.Options{
+		Issuer:          os.Getenv("OIDC_ISSUER_URL"),
+		Audience:        os.Getenv("OIDC_AUDIENCE"),
+		ReadOnlyIssuers: splitList(os.Getenv("OIDC_READONLY_ISSUER_URLS")),
+		// Logout tokens are issued to the client, like the UI's tokens.
+		ClientID: getenvDefault("OIDC_LOGOUT_AUDIENCE", os.Getenv("OIDC_CLIENT_ID")),
+	}
+
+	switch {
+	case opts.Issuer == "":
+		return oidcauth.Options{}, errors.New("OIDC_ISSUER_URL environment variable must be set")
+	case opts.Audience == "":
+		return oidcauth.Options{}, errors.New("OIDC_AUDIENCE environment variable must be set")
+	}
+
+	return opts, nil
 }
 
 // proxyAuthConfig reads PROXY_AUTH_HEADER and TRUSTED_PROXIES. The header
@@ -242,7 +357,7 @@ func proxyAuthConfig() (api.ProxyAuthConfig, error) {
 	}
 
 	if cfg.Header != "" {
-		log.Print("proxy authentication enabled for TRUSTED_PROXIES, read-only")
+		slog.Info("proxy authentication enabled for TRUSTED_PROXIES, read-only")
 	}
 
 	return cfg, nil

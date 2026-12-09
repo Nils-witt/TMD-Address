@@ -3,7 +3,7 @@ package collector
 import (
 	"context"
 	"errors"
-	"log"
+	"log/slog"
 	"time"
 
 	"nilswitt.dev/tmd-address/internal/store"
@@ -45,14 +45,14 @@ func (r *Runner) RunSchedules(ctx context.Context) {
 func (r *Runner) StartDueRuns(ctx context.Context, now time.Time) {
 	due, err := r.store.DueScheduledRuns(ctx, now)
 	if err != nil {
-		log.Printf("collector schedules: %v", err)
+		slog.ErrorContext(ctx, "collector schedules could not be read", "error", err)
 		return
 	}
 
 	for _, c := range due {
 		claimed, err := r.store.ClaimScheduledRun(ctx, c, now)
 		if err != nil {
-			log.Printf("collector %s: %v", c.ID, err)
+			slog.ErrorContext(ctx, "scheduled collector run could not be claimed", "collector", c.ID, "error", err)
 			continue
 		}
 
@@ -66,13 +66,13 @@ func (r *Runner) StartDueRuns(ctx context.Context, now time.Time) {
 
 		switch {
 		case errors.Is(err, store.ErrRunActive):
-			log.Printf("collector %s: scheduled run skipped, the previous run is still going", c.ID)
+			slog.InfoContext(ctx, "scheduled collector run skipped, the previous run is still going", "collector", c.ID)
 		case errors.As(err, &missing), errors.Is(err, ErrUnavailable):
-			log.Printf("collector %s: scheduled run skipped: %v", c.ID, err)
+			slog.WarnContext(ctx, "scheduled collector run skipped", "collector", c.ID, "error", err)
 		case err != nil:
-			log.Printf("collector %s: start scheduled run: %v", c.ID, err)
+			slog.ErrorContext(ctx, "scheduled collector run could not start", "collector", c.ID, "error", err)
 		default:
-			log.Printf("collector %s: scheduled run %s started", c.ID, run.ID)
+			slog.InfoContext(ctx, "scheduled collector run started", "collector", c.ID, "run", run.ID)
 		}
 	}
 }
