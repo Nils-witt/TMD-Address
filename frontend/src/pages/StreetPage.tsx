@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router';
 import { Breadcrumbs, Link as MuiLink, Typography } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import type {
