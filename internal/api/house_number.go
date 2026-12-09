@@ -12,10 +12,10 @@ import (
 
 	"github.com/google/uuid"
 
-	"nilswitt.dev/tmd-address/internal/store"
+	"nilswitt.dev/tmd-address/internal/infrastructure/postgres"
 )
 
-func registerHouseNumberRoutes(rg gin.IRouter, houseNumbers *store.HouseNumberStore) {
+func registerHouseNumberRoutes(rg gin.IRouter, houseNumbers *postgres.HouseNumberStore) {
 	rg.POST("/api/house-numbers", handleCreateHouseNumber(houseNumbers))
 	get(rg, "/api/house-numbers", handleListHouseNumbers(houseNumbers))
 	get(rg, "/api/house-numbers/:id", handleGetHouseNumber(houseNumbers))
@@ -23,7 +23,7 @@ func registerHouseNumberRoutes(rg gin.IRouter, houseNumbers *store.HouseNumberSt
 	rg.DELETE("/api/house-numbers/:id", handleDeleteHouseNumber(houseNumbers))
 }
 
-func handleCreateHouseNumber(houseNumbers *store.HouseNumberStore) gin.HandlerFunc {
+func handleCreateHouseNumber(houseNumbers *postgres.HouseNumberStore) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		var h domain.HouseNumber
 		if err := json.NewDecoder(c.Request.Body).Decode(&h); err != nil {
@@ -56,7 +56,7 @@ func handleCreateHouseNumber(houseNumbers *store.HouseNumberStore) gin.HandlerFu
 	}
 }
 
-func handleListHouseNumbers(houseNumbers *store.HouseNumberStore) gin.HandlerFunc {
+func handleListHouseNumbers(houseNumbers *postgres.HouseNumberStore) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		query := c.Request.URL.Query()
 
@@ -99,7 +99,7 @@ func handleListHouseNumbers(houseNumbers *store.HouseNumberStore) gin.HandlerFun
 }
 
 //nolint:dupl // mirrors the get/update/delete street handlers; distinct entity types make a shared generic handler less readable than the duplication
-func handleGetHouseNumber(houseNumbers *store.HouseNumberStore) gin.HandlerFunc {
+func handleGetHouseNumber(houseNumbers *postgres.HouseNumberStore) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		id, err := idFromRequest(c)
 		if err != nil {
@@ -122,7 +122,7 @@ func handleGetHouseNumber(houseNumbers *store.HouseNumberStore) gin.HandlerFunc 
 	}
 }
 
-func handleUpdateHouseNumber(houseNumbers *store.HouseNumberStore) gin.HandlerFunc {
+func handleUpdateHouseNumber(houseNumbers *postgres.HouseNumberStore) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		id, err := idFromRequest(c)
 		if err != nil {
@@ -167,7 +167,7 @@ func handleUpdateHouseNumber(houseNumbers *store.HouseNumberStore) gin.HandlerFu
 }
 
 //nolint:dupl // mirrors handleDeleteStreet and handleDeleteGeoObject; distinct entity types make a shared generic handler less readable than the duplication
-func handleDeleteHouseNumber(houseNumbers *store.HouseNumberStore) gin.HandlerFunc {
+func handleDeleteHouseNumber(houseNumbers *postgres.HouseNumberStore) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		id, err := idFromRequest(c)
 		if err != nil {

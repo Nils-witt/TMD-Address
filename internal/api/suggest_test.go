@@ -12,7 +12,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"nilswitt.dev/tmd-address/internal/store"
+	"nilswitt.dev/tmd-address/internal/infrastructure/postgres"
 )
 
 func TestHandleSuggestReverseValidation(t *testing.T) {
@@ -86,21 +86,21 @@ func TestSuggestRoutes(t *testing.T) {
 		t.Skip("ADDRESS_SERV_TEST_DSN not set")
 	}
 
-	db, err := store.Open(t.Context(), dsn)
+	db, err := postgres.Open(t.Context(), dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	t.Cleanup(db.Close)
 
-	if err := store.Migrate(t.Context(), db); err != nil {
+	if err := postgres.Migrate(t.Context(), db); err != nil {
 		t.Fatal(err)
 	}
 
 	tag := uuid.NewString()
 	city := "Routecity " + tag
 
-	results, err := store.NewBulkStore(db).Create(t.Context(), []domain.BulkStreetInput{{
+	results, err := postgres.NewBulkStore(db).Create(t.Context(), []domain.BulkStreetInput{{
 		City: city, District: "Mitte", Name: "Routeweg " + tag, Country: "Germany", Latitude: 50, Longitude: 7,
 		HouseNumbers: []domain.BulkHouseNumberInput{{Number: 3, Postcode: "53111", Latitude: 50, Longitude: 7}},
 	}})
@@ -108,12 +108,12 @@ func TestSuggestRoutes(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	streets := store.NewStreetStore(db)
+	streets := postgres.NewStreetStore(db)
 
 	t.Cleanup(func() { _ = streets.Delete(t.Context(), results[0].Street.ID) })
 
 	routes := newEngine()
-	registerSuggestRoutes(routes, store.NewSuggestStore(db), store.NewHouseNumberStore(db), store.NewGeoObjectStore(db))
+	registerSuggestRoutes(routes, postgres.NewSuggestStore(db), postgres.NewHouseNumberStore(db), postgres.NewGeoObjectStore(db))
 
 	q := func(kv ...string) string {
 		v := url.Values{}

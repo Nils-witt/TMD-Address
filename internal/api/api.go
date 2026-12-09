@@ -8,7 +8,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/klauspost/compress/gzhttp"
 
-	"nilswitt.dev/tmd-address/internal/store"
+	"nilswitt.dev/tmd-address/internal/infrastructure/postgres"
 	"nilswitt.dev/tmd-kit/buildinfo"
 	"nilswitt.dev/tmd-kit/health"
 	"nilswitt.dev/tmd-kit/tokens/apitoken"
@@ -27,10 +27,10 @@ type Config struct {
 	// allowed to call the API from a browser.
 	CORSAllowedOrigin string
 	// Suggest serves /api/suggest/*. Nil leaves those routes out.
-	Suggest *store.SuggestStore
+	Suggest *postgres.SuggestStore
 	// Transfer serves GET /api/export and POST /api/import. Nil leaves those
 	// routes out.
-	Transfer *store.TransferStore
+	Transfer *postgres.TransferStore
 	// UI serves the embedded web UI under /ui/. Nil disables the UI routes.
 	UI http.Handler
 	// UIConfig is served to the web UI at GET /ui-config.
@@ -62,10 +62,10 @@ type Config struct {
 // auth.
 func NewHandler(
 	cfg Config,
-	streets *store.StreetStore,
-	houseNumbers *store.HouseNumberStore,
-	geoObjects *store.GeoObjectStore,
-	bulk *store.BulkStore,
+	streets *postgres.StreetStore,
+	houseNumbers *postgres.HouseNumberStore,
+	geoObjects *postgres.GeoObjectStore,
+	bulk *postgres.BulkStore,
 	apiTokens *apitoken.Service,
 ) http.Handler {
 	engine := newEngine()

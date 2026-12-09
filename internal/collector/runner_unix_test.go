@@ -11,8 +11,8 @@ import (
 
 	"nilswitt.dev/tmd-address/internal/domain"
 
-	"nilswitt.dev/tmd-address/internal/store"
-	"nilswitt.dev/tmd-address/internal/store/storetest"
+	"nilswitt.dev/tmd-address/internal/infrastructure/postgres"
+	"nilswitt.dev/tmd-address/internal/infrastructure/postgres/postgrestest"
 )
 
 // collectorScript is a collector that describes itself with one required
@@ -33,13 +33,13 @@ esac
 
 type runnerFixture struct {
 	runner *Runner
-	cs     *store.CollectorStore
+	cs     *postgres.CollectorStore
 }
 
 func newRunnerFixture(t *testing.T, collectBody string, timeout time.Duration) runnerFixture {
 	t.Helper()
 
-	cs := store.NewCollectorStore(storetest.OpenIsolated(t))
+	cs := postgres.NewCollectorStore(postgrestest.OpenIsolated(t))
 	dir := t.TempDir()
 	writeScript(t, dir, "test.sh", collectorScript(collectBody))
 	writeScript(t, dir, "broken", "exit 1")

@@ -10,7 +10,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"nilswitt.dev/tmd-address/internal/store"
+	"nilswitt.dev/tmd-address/internal/infrastructure/postgres"
 )
 
 // maxSuggestReverseLimit caps the limit of GET /api/suggest/reverse, which
@@ -20,8 +20,8 @@ const maxSuggestReverseLimit = 20
 // registerSuggestRoutes serves /api/suggest/*: what an address form
 // suggests while it is typed into, ranked and bounded for that. A browser
 // calls them directly, so they answer one request per field.
-func registerSuggestRoutes(rg gin.IRouter, suggest *store.SuggestStore,
-	houseNumbers *store.HouseNumberStore, geoObjects *store.GeoObjectStore,
+func registerSuggestRoutes(rg gin.IRouter, suggest *postgres.SuggestStore,
+	houseNumbers *postgres.HouseNumberStore, geoObjects *postgres.GeoObjectStore,
 ) {
 	get(rg, "/api/suggest/streets", suggestHandler(suggest.Streets))
 	get(rg, "/api/suggest/house-numbers", suggestHandler(suggest.HouseNumbers))
@@ -84,7 +84,7 @@ type suggestReverseGeoObject struct {
 // /api/reverse, the house numbers and geo objects nearest to lat/lon, each
 // nearest first and at most limit (default 1), but with their addresses
 // flattened as the other suggestions are.
-func handleSuggestReverse(houseNumbers *store.HouseNumberStore, geoObjects *store.GeoObjectStore) gin.HandlerFunc {
+func handleSuggestReverse(houseNumbers *postgres.HouseNumberStore, geoObjects *postgres.GeoObjectStore) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		query := c.Request.URL.Query()
 
@@ -135,7 +135,7 @@ func suggestReverse(numbers []domain.NearbyHouseNumber, objects []domain.NearbyG
 	for i, n := range numbers {
 		out.Addresses[i] = suggestReverseAddress{
 			Street:      n.Street.Name,
-			HouseNumber: store.HouseNumberText(n.HouseNumber.Number, n.HouseNumber.NumberAddition),
+			HouseNumber: postgres.HouseNumberText(n.HouseNumber.Number, n.HouseNumber.NumberAddition),
 			Postcode:    n.HouseNumber.Postcode,
 			District:    n.Street.District, City: n.Street.City, Country: n.Street.Country,
 			Latitude: n.HouseNumber.Latitude, Longitude: n.HouseNumber.Longitude,
@@ -150,7 +150,7 @@ func suggestReverse(numbers []domain.NearbyHouseNumber, objects []domain.NearbyG
 			Latitude: g.GeoObject.Latitude, Longitude: g.GeoObject.Longitude,
 		}
 		if g.HouseNumber != nil {
-			o.HouseNumber = store.HouseNumberText(g.HouseNumber.Number, g.HouseNumber.NumberAddition)
+			o.HouseNumber = postgres.HouseNumberText(g.HouseNumber.Number, g.HouseNumber.NumberAddition)
 			o.Postcode = g.HouseNumber.Postcode
 		}
 

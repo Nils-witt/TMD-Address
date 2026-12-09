@@ -7,7 +7,7 @@ import (
 	"os"
 	"testing"
 
-	"nilswitt.dev/tmd-address/internal/store"
+	"nilswitt.dev/tmd-address/internal/infrastructure/postgres"
 )
 
 // TestHandleReverseGeocodeValidation checks that invalid query parameters
@@ -59,18 +59,18 @@ func TestHandleReverseGeocodeResponse(t *testing.T) {
 		t.Skip("ADDRESS_SERV_TEST_DSN not set")
 	}
 
-	db, err := store.Open(t.Context(), dsn)
+	db, err := postgres.Open(t.Context(), dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	t.Cleanup(db.Close)
 
-	if err := store.Migrate(t.Context(), db); err != nil {
+	if err := postgres.Migrate(t.Context(), db); err != nil {
 		t.Fatal(err)
 	}
 
-	handler := serveGin(handleReverseGeocode(store.NewHouseNumberStore(db), store.NewGeoObjectStore(db)))
+	handler := serveGin(handleReverseGeocode(postgres.NewHouseNumberStore(db), postgres.NewGeoObjectStore(db)))
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/reverse?lat=50.7&lon=7.1&limit=3", nil)
 	rec := httptest.NewRecorder()

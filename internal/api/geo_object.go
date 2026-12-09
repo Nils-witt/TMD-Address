@@ -12,10 +12,10 @@ import (
 
 	"github.com/google/uuid"
 
-	"nilswitt.dev/tmd-address/internal/store"
+	"nilswitt.dev/tmd-address/internal/infrastructure/postgres"
 )
 
-func registerGeoObjectRoutes(rg gin.IRouter, geoObjects *store.GeoObjectStore) {
+func registerGeoObjectRoutes(rg gin.IRouter, geoObjects *postgres.GeoObjectStore) {
 	rg.POST("/api/geo-objects", handleCreateGeoObject(geoObjects))
 	get(rg, "/api/geo-objects", handleListGeoObjects(geoObjects))
 	rg.POST("/api/geo-objects/bulk-delete", handleBulkDeleteGeoObjects(geoObjects))
@@ -49,7 +49,7 @@ func writeGeoObjectWriteError(c *gin.Context, err error) {
 	}
 }
 
-func handleCreateGeoObject(geoObjects *store.GeoObjectStore) gin.HandlerFunc {
+func handleCreateGeoObject(geoObjects *postgres.GeoObjectStore) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		var g domain.GeoObject
 		if err := json.NewDecoder(c.Request.Body).Decode(&g); err != nil {
@@ -72,7 +72,7 @@ func handleCreateGeoObject(geoObjects *store.GeoObjectStore) gin.HandlerFunc {
 	}
 }
 
-func handleListGeoObjects(geoObjects *store.GeoObjectStore) gin.HandlerFunc {
+func handleListGeoObjects(geoObjects *postgres.GeoObjectStore) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		query := c.Request.URL.Query()
 
@@ -106,7 +106,7 @@ func handleListGeoObjects(geoObjects *store.GeoObjectStore) gin.HandlerFunc {
 }
 
 //nolint:dupl // mirrors the get/update/delete house-number handlers; distinct entity types make a shared generic handler less readable than the duplication
-func handleGetGeoObject(geoObjects *store.GeoObjectStore) gin.HandlerFunc {
+func handleGetGeoObject(geoObjects *postgres.GeoObjectStore) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		id, err := idFromRequest(c)
 		if err != nil {
@@ -129,7 +129,7 @@ func handleGetGeoObject(geoObjects *store.GeoObjectStore) gin.HandlerFunc {
 	}
 }
 
-func handleUpdateGeoObject(geoObjects *store.GeoObjectStore) gin.HandlerFunc {
+func handleUpdateGeoObject(geoObjects *postgres.GeoObjectStore) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		id, err := idFromRequest(c)
 		if err != nil {
@@ -158,7 +158,7 @@ func handleUpdateGeoObject(geoObjects *store.GeoObjectStore) gin.HandlerFunc {
 	}
 }
 
-func handleDeleteGeoObject(geoObjects *store.GeoObjectStore) gin.HandlerFunc {
+func handleDeleteGeoObject(geoObjects *postgres.GeoObjectStore) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		id, err := idFromRequest(c)
 		if err != nil {
@@ -180,7 +180,7 @@ type bulkDeleteResult struct {
 	Deleted int64 `json:"deleted"`
 }
 
-func handleBulkDeleteGeoObjects(geoObjects *store.GeoObjectStore) gin.HandlerFunc {
+func handleBulkDeleteGeoObjects(geoObjects *postgres.GeoObjectStore) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		var refs domain.GeoObjectRefs
 		if err := json.NewDecoder(c.Request.Body).Decode(&refs); err != nil {
@@ -219,7 +219,7 @@ func externalIDFromRequest(c *gin.Context) (string, error) {
 	return externalID, nil
 }
 
-func handleUpsertGeoObjectByExternalID(geoObjects *store.GeoObjectStore) gin.HandlerFunc {
+func handleUpsertGeoObjectByExternalID(geoObjects *postgres.GeoObjectStore) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		externalID, err := externalIDFromRequest(c)
 		if err != nil {
@@ -255,7 +255,7 @@ func handleUpsertGeoObjectByExternalID(geoObjects *store.GeoObjectStore) gin.Han
 	}
 }
 
-func handleDeleteGeoObjectByExternalID(geoObjects *store.GeoObjectStore) gin.HandlerFunc {
+func handleDeleteGeoObjectByExternalID(geoObjects *postgres.GeoObjectStore) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		externalID, err := externalIDFromRequest(c)
 		if err != nil {

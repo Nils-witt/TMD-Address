@@ -11,13 +11,13 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"nilswitt.dev/tmd-address/internal/store"
+	"nilswitt.dev/tmd-address/internal/infrastructure/postgres"
 )
 
 // maxReverseLimit caps the limit query parameter of GET /api/reverse.
 const maxReverseLimit = 100
 
-func registerReverseRoutes(rg gin.IRouter, houseNumbers *store.HouseNumberStore, geoObjects *store.GeoObjectStore) {
+func registerReverseRoutes(rg gin.IRouter, houseNumbers *postgres.HouseNumberStore, geoObjects *postgres.GeoObjectStore) {
 	get(rg, "/api/reverse", handleReverseGeocode(houseNumbers, geoObjects))
 }
 
@@ -31,7 +31,7 @@ type reverseResult struct {
 // handleReverseGeocode serves GET /api/reverse: the house numbers and the geo
 // objects nearest to the lat/lon query parameters, each nearest first. limit
 // (default 1) sets how many of each are returned.
-func handleReverseGeocode(houseNumbers *store.HouseNumberStore, geoObjects *store.GeoObjectStore) gin.HandlerFunc {
+func handleReverseGeocode(houseNumbers *postgres.HouseNumberStore, geoObjects *postgres.GeoObjectStore) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		query := c.Request.URL.Query()
 

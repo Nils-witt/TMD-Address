@@ -15,7 +15,7 @@ import (
 	"github.com/google/uuid"
 
 	"nilswitt.dev/tmd-address/internal/domain/contract"
-	"nilswitt.dev/tmd-address/internal/store"
+	"nilswitt.dev/tmd-address/internal/infrastructure/postgres"
 )
 
 // DescribeTimeout bounds `<exe> describe`.
@@ -66,7 +66,7 @@ type Config struct {
 // Runner discovers collectors and runs them in the background, one run per
 // collector at a time.
 type Runner struct {
-	store *store.CollectorStore
+	store *postgres.CollectorStore
 	cfg   Config
 
 	// reloadMu serializes scans of the collectors folder.
@@ -80,7 +80,7 @@ type Runner struct {
 }
 
 // NewRunner returns a Runner that keeps its state in cs.
-func NewRunner(cs *store.CollectorStore, cfg Config) *Runner {
+func NewRunner(cs *postgres.CollectorStore, cfg Config) *Runner {
 	return &Runner{
 		store: cs, cfg: cfg, cancel: map[uuid.UUID]context.CancelCauseFunc{}, events: newBroadcaster(),
 	}
@@ -113,8 +113,8 @@ func (r *Runner) Reload(ctx context.Context) ([]domain.Collector, error) {
 }
 
 // Start begins a run of the collector and returns it while it runs. It
-// returns store.ErrNotFound, ErrUnavailable, a *MissingSettingsError, or
-// store.ErrRunActive.
+// returns postgres.ErrNotFound, ErrUnavailable, a *MissingSettingsError, or
+// postgres.ErrRunActive.
 func (r *Runner) Start(ctx context.Context, collectorID, triggeredBy string) (domain.CollectorRun, error) {
 	c, err := r.store.Get(ctx, collectorID)
 	if err != nil {

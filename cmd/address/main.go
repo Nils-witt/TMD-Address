@@ -19,7 +19,7 @@ import (
 	"nilswitt.dev/tmd-address/internal/api/spa"
 	"nilswitt.dev/tmd-address/internal/collector"
 	"nilswitt.dev/tmd-address/internal/config"
-	"nilswitt.dev/tmd-address/internal/store"
+	"nilswitt.dev/tmd-address/internal/infrastructure/postgres"
 	"nilswitt.dev/tmd-kit/buildinfo"
 	"nilswitt.dev/tmd-kit/health"
 	"nilswitt.dev/tmd-kit/logging"
@@ -99,13 +99,13 @@ func run(cfg *config.Config) error {
 		return err
 	}
 
-	db, err := store.Open(ctx, cfg.Database.DSN())
+	db, err := postgres.Open(ctx, cfg.Database.DSN())
 	if err != nil {
 		return fmt.Errorf("failed to connect to database: %w", err)
 	}
 	defer db.Close()
 
-	if err := store.Migrate(ctx, db); err != nil {
+	if err := postgres.Migrate(ctx, db); err != nil {
 		return fmt.Errorf("failed to run migrations: %w", err)
 	}
 
@@ -114,7 +114,7 @@ func run(cfg *config.Config) error {
 		return fmt.Errorf("failed to load web UI: %w", err)
 	}
 
-	collectors, err := setUpCollectors(ctx, cfg.Collectors, store.NewCollectorStore(db))
+	collectors, err := setUpCollectors(ctx, cfg.Collectors, postgres.NewCollectorStore(db))
 	if err != nil {
 		return err
 	}
@@ -139,8 +139,8 @@ func run(cfg *config.Config) error {
 			OIDC:              oidc,
 			ProxyAuth:         api.ProxyAuthConfig{Header: cfg.ProxyAuth.Header, TrustedProxies: cfg.ProxyAuth.TrustedProxies},
 			CORSAllowedOrigin: cfg.CORSAllowedOrigin,
-			Suggest:           store.NewSuggestStore(db),
-			Transfer:          store.NewTransferStore(db),
+			Suggest:           postgres.NewSuggestStore(db),
+			Transfer:          postgres.NewTransferStore(db),
 			UI:                ui,
 			UIConfig:          uiConfig(build, cfg.OIDC),
 			Collectors:        collectors,
@@ -151,10 +151,10 @@ func run(cfg *config.Config) error {
 			Logouts:           logouts,
 			Revocations:       logouts,
 		},
-		store.NewStreetStore(db),
-		store.NewHouseNumberStore(db),
-		store.NewGeoObjectStore(db),
-		store.NewBulkStore(db),
+		postgres.NewStreetStore(db),
+		postgres.NewHouseNumberStore(db),
+		postgres.NewGeoObjectStore(db),
+		postgres.NewBulkStore(db),
 		apiTokens,
 	)
 
@@ -210,7 +210,7 @@ func pingDatabase(db *pgxpool.Pool) func(context.Context) error {
 // variables, fails the runs a previous process left running, scans the
 // collectors folder once, and starts the scheduler. A folder that can't be scanned is logged, not
 // fatal: it can be fixed and reloaded from the UI.
-func setUpCollectors(ctx context.Context, settings config.Collectors, cs *store.CollectorStore) (api.CollectorConfig, error) {
+func setUpCollectors(ctx context.Context, settings config.Collectors, cs *postgres.CollectorStore) (api.CollectorConfig, error) {
 	if !collector.Supported {
 		slog.Warn("collectors are not supported on this OS; their routes are disabled")
 		return api.CollectorConfig{}, nil

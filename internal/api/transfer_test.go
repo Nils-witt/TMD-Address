@@ -11,8 +11,8 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"nilswitt.dev/tmd-address/internal/store"
-	"nilswitt.dev/tmd-address/internal/store/storetest"
+	"nilswitt.dev/tmd-address/internal/infrastructure/postgres"
+	"nilswitt.dev/tmd-address/internal/infrastructure/postgres/postgrestest"
 )
 
 // TestTransferHandlers_RejectBadRequests checks the 400 responses served
@@ -60,20 +60,20 @@ func TestTransferHandlers_RejectBadRequests(t *testing.T) {
 func TestTransfer_ExportImportsIntoAnotherDatabase(t *testing.T) {
 	t.Parallel()
 
-	from, to := storetest.OpenIsolated(t), storetest.OpenIsolated(t)
+	from, to := postgrestest.OpenIsolated(t), postgrestest.OpenIsolated(t)
 	ctx := t.Context()
 
-	s, err := store.NewStreetStore(from).Create(ctx, domain.Street{Name: "A", District: "D", City: "C", Country: "XX", Latitude: 50, Longitude: 7})
+	s, err := postgres.NewStreetStore(from).Create(ctx, domain.Street{Name: "A", District: "D", City: "C", Country: "XX", Latitude: 50, Longitude: 7})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	h, err := store.NewHouseNumberStore(from).Create(ctx, domain.HouseNumber{StreetID: s.ID, Number: 1, Postcode: "11111", Latitude: 50, Longitude: 7})
+	h, err := postgres.NewHouseNumberStore(from).Create(ctx, domain.HouseNumber{StreetID: s.ID, Number: 1, Postcode: "11111", Latitude: 50, Longitude: 7})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	_, err = store.NewGeoObjectStore(from).Create(ctx, domain.GeoObject{
+	_, err = postgres.NewGeoObjectStore(from).Create(ctx, domain.GeoObject{
 		Name: "h1", Group: "hydrant", StreetID: s.ID, HouseNumberID: &h.ID, Latitude: 50, Longitude: 7, ExternalID: new("ext-1"),
 	})
 	if err != nil {
@@ -82,7 +82,7 @@ func TestTransfer_ExportImportsIntoAnotherDatabase(t *testing.T) {
 
 	req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/export?manual=true", nil)
 	rec := httptest.NewRecorder()
-	serveGin(handleExport(store.NewTransferStore(from))).ServeHTTP(rec, req)
+	serveGin(handleExport(postgres.NewTransferStore(from))).ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("export status = %d (body %q)", rec.Code, rec.Body.String())
@@ -94,7 +94,7 @@ func TestTransfer_ExportImportsIntoAnotherDatabase(t *testing.T) {
 
 	req = httptest.NewRequestWithContext(ctx, http.MethodPost, "/api/import", rec.Body)
 	rec = httptest.NewRecorder()
-	serveGin(handleImport(store.NewTransferStore(to))).ServeHTTP(rec, req)
+	serveGin(handleImport(postgres.NewTransferStore(to))).ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("import status = %d (body %q)", rec.Code, rec.Body.String())
@@ -110,7 +110,7 @@ func TestTransfer_ExportImportsIntoAnotherDatabase(t *testing.T) {
 		t.Errorf("import = %+v, want one of each created", result)
 	}
 
-	g, err := store.NewGeoObjectStore(to).GetByExternalID(ctx, "ext-1")
+	g, err := postgres.NewGeoObjectStore(to).GetByExternalID(ctx, "ext-1")
 	if err != nil {
 		t.Fatal(err)
 	}

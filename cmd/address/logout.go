@@ -9,7 +9,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"nilswitt.dev/tmd-address/internal/config"
-	"nilswitt.dev/tmd-address/internal/store"
+	"nilswitt.dev/tmd-address/internal/infrastructure/postgres"
 	"nilswitt.dev/tmd-kit/logout"
 	"nilswitt.dev/tmd-kit/logoutbus"
 )
@@ -27,7 +27,7 @@ func startLogouts(ctx context.Context, db *pgxpool.Pool, verifier logout.TokenVe
 	deps := logout.Deps{
 		Origin:    logoutOrigin,
 		Verifier:  verifier,
-		Store:     store.NewProviderLogoutStore(db),
+		Store:     postgres.NewProviderLogoutStore(db),
 		Retention: cfg.Retention,
 	}
 

@@ -8,7 +8,7 @@ import (
 
 	"nilswitt.dev/tmd-address/internal/domain"
 
-	"nilswitt.dev/tmd-address/internal/store"
+	"nilswitt.dev/tmd-address/internal/infrastructure/postgres"
 )
 
 // scheduleCheckInterval is how often RunSchedules looks for due runs, unless
@@ -62,7 +62,7 @@ func (r *Runner) StartDueRuns(ctx context.Context, now time.Time) {
 			continue
 		}
 
-		run, err := r.Start(ctx, c.ID, store.TriggeredBySchedule)
+		run, err := r.Start(ctx, c.ID, postgres.TriggeredBySchedule)
 
 		var missing *MissingSettingsError
 

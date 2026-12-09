@@ -17,8 +17,8 @@ import (
 	"github.com/coder/websocket/wsjson"
 
 	"nilswitt.dev/tmd-address/internal/collector"
-	"nilswitt.dev/tmd-address/internal/store"
-	"nilswitt.dev/tmd-address/internal/store/storetest"
+	"nilswitt.dev/tmd-address/internal/infrastructure/postgres"
+	"nilswitt.dev/tmd-address/internal/infrastructure/postgres/postgrestest"
 	"nilswitt.dev/tmd-kit/tokens/apitoken"
 )
 
@@ -53,7 +53,7 @@ type collectorAPIFixture struct {
 func newCollectorAPIFixture(t *testing.T) collectorAPIFixture {
 	t.Helper()
 
-	db := storetest.OpenIsolated(t)
+	db := postgrestest.OpenIsolated(t)
 
 	dir := t.TempDir()
 	for name, script := range map[string]string{"demo.sh": demoCollector, "slow": slowCollector} {
@@ -65,7 +65,7 @@ func newCollectorAPIFixture(t *testing.T) collectorAPIFixture {
 
 	provider, oidc := newTestOIDC(t)
 
-	cs := store.NewCollectorStore(db)
+	cs := postgres.NewCollectorStore(db)
 	runner := collector.NewRunner(cs, collector.Config{
 		Dir: dir, Timeout: time.Minute, RunHistory: 10, LogFlushInterval: 50 * time.Millisecond,
 	})
@@ -74,7 +74,7 @@ func newCollectorAPIFixture(t *testing.T) collectorAPIFixture {
 	handler := NewHandler(Config{
 		OIDC:       oidc,
 		Collectors: CollectorConfig{Runner: runner, Store: cs, AdminGroup: adminGroup},
-	}, store.NewStreetStore(db), nil, nil, nil, apitoken.New(db, "address", nil))
+	}, postgres.NewStreetStore(db), nil, nil, nil, apitoken.New(db, "address", nil))
 
 	sign := func(groups ...string) string {
 		claims := accessClaims(provider)
@@ -337,7 +337,7 @@ func TestCollectorAPI_Schedule(t *testing.T) {
 	var runs []domain.CollectorRun
 	f.expect(http.MethodGet, "/api/collectors/demo/runs", f.adminJWT, "", http.StatusOK, &runs)
 
-	if len(runs) != 1 || runs[0].TriggeredBy != store.TriggeredBySchedule || runs[0].Status != domain.RunSucceeded {
+	if len(runs) != 1 || runs[0].TriggeredBy != postgres.TriggeredBySchedule || runs[0].Status != domain.RunSucceeded {
 		t.Fatalf("runs = %+v, want one succeeded scheduled run", runs)
 	}
 

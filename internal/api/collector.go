@@ -15,13 +15,13 @@ import (
 
 	"nilswitt.dev/tmd-address/internal/collector"
 	"nilswitt.dev/tmd-address/internal/domain/contract"
-	"nilswitt.dev/tmd-address/internal/store"
+	"nilswitt.dev/tmd-address/internal/infrastructure/postgres"
 )
 
 // CollectorConfig wires the collector routes. A nil Runner disables them.
 type CollectorConfig struct {
 	Runner *collector.Runner
-	Store  *store.CollectorStore
+	Store  *postgres.CollectorStore
 	// AdminGroup is the group whose members may manage collectors. Empty
 	// lets nobody.
 	AdminGroup string
@@ -90,7 +90,7 @@ func newCollectorView(c domain.Collector, lastRun *domain.CollectorRun) collecto
 	return v
 }
 
-func writeCollectorList(c *gin.Context, cs *store.CollectorStore, collectors []domain.Collector) {
+func writeCollectorList(c *gin.Context, cs *postgres.CollectorStore, collectors []domain.Collector) {
 	lastRuns, err := cs.LastRuns(c.Request.Context())
 	if err != nil {
 		writeError(c, http.StatusInternalServerError, err.Error())
@@ -111,7 +111,7 @@ func writeCollectorList(c *gin.Context, cs *store.CollectorStore, collectors []d
 	writeJSON(c, http.StatusOK, views)
 }
 
-func handleListCollectors(cs *store.CollectorStore) gin.HandlerFunc {
+func handleListCollectors(cs *postgres.CollectorStore) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		collectors, err := cs.List(c.Request.Context())
 		if err != nil {
@@ -138,7 +138,7 @@ func handleReloadCollectors(cfg CollectorConfig) gin.HandlerFunc {
 }
 
 // writeCollector writes the collector with the given ID, or a 404.
-func writeCollector(c *gin.Context, cs *store.CollectorStore, col domain.Collector, err error) {
+func writeCollector(c *gin.Context, cs *postgres.CollectorStore, col domain.Collector, err error) {
 	if errors.Is(err, domain.ErrNotFound) {
 		writeError(c, http.StatusNotFound, "collector not found")
 		return
@@ -163,14 +163,14 @@ func writeCollector(c *gin.Context, cs *store.CollectorStore, col domain.Collect
 	writeJSON(c, http.StatusOK, newCollectorView(col, last))
 }
 
-func handleGetCollector(cs *store.CollectorStore) gin.HandlerFunc {
+func handleGetCollector(cs *postgres.CollectorStore) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		col, err := cs.Get(c.Request.Context(), c.Param("id"))
 		writeCollector(c, cs, col, err)
 	}
 }
 
-func handleUpdateCollectorSettings(cs *store.CollectorStore) gin.HandlerFunc {
+func handleUpdateCollectorSettings(cs *postgres.CollectorStore) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		var input domain.SettingsInput
 		if err := json.NewDecoder(c.Request.Body).Decode(&input); err != nil || input == nil {
@@ -193,7 +193,7 @@ type scheduleInput struct {
 	Schedule *string `json:"schedule"`
 }
 
-func handleUpdateCollectorSchedule(cs *store.CollectorStore) gin.HandlerFunc {
+func handleUpdateCollectorSchedule(cs *postgres.CollectorStore) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		var input scheduleInput
 		if err := json.NewDecoder(c.Request.Body).Decode(&input); err != nil || input.Schedule == nil {
@@ -211,7 +211,7 @@ func handleUpdateCollectorSchedule(cs *store.CollectorStore) gin.HandlerFunc {
 	}
 }
 
-func handleDeleteCollector(cs *store.CollectorStore) gin.HandlerFunc {
+func handleDeleteCollector(cs *postgres.CollectorStore) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		deleteData, err := optionalBool(c, "deleteData")
 		if err != nil {
@@ -257,7 +257,7 @@ func handleStartRun(runner *collector.Runner) gin.HandlerFunc {
 	}
 }
 
-func handleListRuns(cs *store.CollectorStore) gin.HandlerFunc {
+func handleListRuns(cs *postgres.CollectorStore) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		limit, offset, err := pagination(c)
 		if err != nil {
@@ -281,7 +281,7 @@ func handleListRuns(cs *store.CollectorStore) gin.HandlerFunc {
 	}
 }
 
-func handleGetRun(cs *store.CollectorStore) gin.HandlerFunc {
+func handleGetRun(cs *postgres.CollectorStore) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		id, err := uuid.Parse(c.Param("runId"))
 		if err != nil {

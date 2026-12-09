@@ -11,7 +11,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"nilswitt.dev/tmd-address/internal/store"
+	"nilswitt.dev/tmd-address/internal/infrastructure/postgres"
 	"nilswitt.dev/tmd-kit/tokens/apitoken"
 )
 
@@ -26,20 +26,20 @@ func TestAPITokenFlow(t *testing.T) {
 		t.Skip("ADDRESS_SERV_TEST_DSN not set")
 	}
 
-	db, err := store.Open(t.Context(), dsn)
+	db, err := postgres.Open(t.Context(), dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	t.Cleanup(db.Close)
 
-	if err := store.Migrate(t.Context(), db); err != nil {
+	if err := postgres.Migrate(t.Context(), db); err != nil {
 		t.Fatal(err)
 	}
 
 	provider, oidc := newTestOIDC(t)
 
-	handler := NewHandler(Config{OIDC: oidc, AdminGroup: adminGroup}, store.NewStreetStore(db), nil, nil, nil, apitoken.New(db, "address", nil))
+	handler := NewHandler(Config{OIDC: oidc, AdminGroup: adminGroup}, postgres.NewStreetStore(db), nil, nil, nil, apitoken.New(db, "address", nil))
 
 	claims := provider.Claims()
 	claims[subClaim] = "flow-" + uuid.NewString()

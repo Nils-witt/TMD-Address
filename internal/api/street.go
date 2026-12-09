@@ -9,10 +9,10 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"nilswitt.dev/tmd-address/internal/store"
+	"nilswitt.dev/tmd-address/internal/infrastructure/postgres"
 )
 
-func registerStreetRoutes(rg gin.IRouter, streets *store.StreetStore) {
+func registerStreetRoutes(rg gin.IRouter, streets *postgres.StreetStore) {
 	rg.POST("/api/streets", handleCreateStreet(streets))
 	get(rg, "/api/streets", handleListStreets(streets))
 	get(rg, "/api/cities", handleListCities(streets))
@@ -22,7 +22,7 @@ func registerStreetRoutes(rg gin.IRouter, streets *store.StreetStore) {
 	rg.DELETE("/api/streets/:id", handleDeleteStreet(streets))
 }
 
-func handleCreateStreet(streets *store.StreetStore) gin.HandlerFunc {
+func handleCreateStreet(streets *postgres.StreetStore) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		var s domain.Street
 		if err := json.NewDecoder(c.Request.Body).Decode(&s); err != nil {
@@ -50,7 +50,7 @@ func handleCreateStreet(streets *store.StreetStore) gin.HandlerFunc {
 	}
 }
 
-func handleListStreets(streets *store.StreetStore) gin.HandlerFunc {
+func handleListStreets(streets *postgres.StreetStore) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		query := c.Request.URL.Query()
 		filter := domain.StreetFilter{
@@ -70,7 +70,7 @@ func handleListStreets(streets *store.StreetStore) gin.HandlerFunc {
 	}
 }
 
-func handleListCities(streets *store.StreetStore) gin.HandlerFunc {
+func handleListCities(streets *postgres.StreetStore) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		cities, err := streets.ListCities(c.Request.Context(), c.Query("name"))
 		if err != nil {
@@ -82,7 +82,7 @@ func handleListCities(streets *store.StreetStore) gin.HandlerFunc {
 	}
 }
 
-func handleListDistricts(streets *store.StreetStore) gin.HandlerFunc {
+func handleListDistricts(streets *postgres.StreetStore) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		query := c.Request.URL.Query()
 		filter := domain.DistrictFilter{
@@ -101,7 +101,7 @@ func handleListDistricts(streets *store.StreetStore) gin.HandlerFunc {
 }
 
 //nolint:dupl // mirrors the get/update/delete house-number handlers; distinct entity types make a shared generic handler less readable than the duplication
-func handleGetStreet(streets *store.StreetStore) gin.HandlerFunc {
+func handleGetStreet(streets *postgres.StreetStore) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		id, err := idFromRequest(c)
 		if err != nil {
@@ -124,7 +124,7 @@ func handleGetStreet(streets *store.StreetStore) gin.HandlerFunc {
 	}
 }
 
-func handleUpdateStreet(streets *store.StreetStore) gin.HandlerFunc {
+func handleUpdateStreet(streets *postgres.StreetStore) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		id, err := idFromRequest(c)
 		if err != nil {
@@ -164,7 +164,7 @@ func handleUpdateStreet(streets *store.StreetStore) gin.HandlerFunc {
 }
 
 //nolint:dupl // mirrors handleDeleteHouseNumber and handleDeleteGeoObject; distinct entity types make a shared generic handler less readable than the duplication
-func handleDeleteStreet(streets *store.StreetStore) gin.HandlerFunc {
+func handleDeleteStreet(streets *postgres.StreetStore) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		id, err := idFromRequest(c)
 		if err != nil {

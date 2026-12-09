@@ -13,7 +13,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"nilswitt.dev/tmd-address/internal/store"
+	"nilswitt.dev/tmd-address/internal/infrastructure/postgres"
 )
 
 const (
@@ -26,7 +26,7 @@ const (
 	transferTimeout = 5 * time.Minute
 )
 
-func registerTransferRoutes(rg gin.IRouter, transfer *store.TransferStore) {
+func registerTransferRoutes(rg gin.IRouter, transfer *postgres.TransferStore) {
 	get(rg, "/api/export", handleExport(transfer))
 	rg.POST("/api/import", handleImport(transfer))
 }
@@ -65,7 +65,7 @@ func extendDeadlines(c *gin.Context) {
 	_ = rc.SetWriteDeadline(deadline)
 }
 
-func handleExport(transfer *store.TransferStore) gin.HandlerFunc {
+func handleExport(transfer *postgres.TransferStore) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		filter, err := sourceFilterFromQuery(c.Request.URL.Query())
 		if err != nil {
@@ -114,7 +114,7 @@ func importOptionsFromQuery(query url.Values) (domain.ImportOptions, error) {
 	return opts, nil
 }
 
-func handleImport(transfer *store.TransferStore) gin.HandlerFunc {
+func handleImport(transfer *postgres.TransferStore) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		opts, err := importOptionsFromQuery(c.Request.URL.Query())
 		if err != nil {

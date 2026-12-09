@@ -10,10 +10,10 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"nilswitt.dev/tmd-address/internal/store"
+	"nilswitt.dev/tmd-address/internal/infrastructure/postgres"
 )
 
-func registerBulkRoutes(rg gin.IRouter, bulk *store.BulkStore) {
+func registerBulkRoutes(rg gin.IRouter, bulk *postgres.BulkStore) {
 	rg.POST("/api/bulk", func(c *gin.Context) {
 		var inputs []domain.BulkStreetInput
 		if err := json.NewDecoder(c.Request.Body).Decode(&inputs); err != nil {
