@@ -82,17 +82,27 @@ Configuration comes only from environment variables; a `.env` file in the
 working directory is read too. [`.env.example`](.env.example) explains each
 one.
 
+Every setting is checked at startup, and an invalid one stops the server
+with an error that names it. A value that doesn't parse, such as a number
+written as a word, names the setting's Go field and quotes the value. The
+server takes no command-line arguments other than `healthcheck`.
+
 | Variable | Default | Description |
 | --- | --- | --- |
 | `LISTEN_ADDR` | `:8080` | Listen address |
 | `DATABASE_URL` | built from `POSTGRES_*` | PostgreSQL connection string |
-| `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `POSTGRES_SSLMODE` | `localhost`, `5432`, `address_serv`, `address_serv`, `address_serv`, `disable` | Connection settings when `DATABASE_URL` is unset |
+| `POSTGRES_HOST` | `localhost` | Database host when `DATABASE_URL` is unset |
+| `POSTGRES_PORT` | `5432` | Database port when `DATABASE_URL` is unset |
+| `POSTGRES_USER` | `address_serv` | Database user when `DATABASE_URL` is unset |
+| `POSTGRES_PASSWORD` | `address_serv` | Database password when `DATABASE_URL` is unset |
+| `POSTGRES_DB` | `address_serv` | Database name when `DATABASE_URL` is unset |
+| `POSTGRES_SSLMODE` | `disable` | `sslmode` when `DATABASE_URL` is unset |
 | `OIDC_ISSUER_URL` | required | Issuer whose access tokens may write |
 | `OIDC_AUDIENCE` | required | `aud` those tokens must carry |
-| `OIDC_CLIENT_ID` | `OIDC_AUDIENCE` | Public client the UI signs in with (redirect URIs `<base URL>/ui/callback`, post-logout `<base URL>/ui/login`) |
+| `OIDC_CLIENT_ID` | same as `OIDC_AUDIENCE` | Public client the UI signs in with (redirect URIs `<base URL>/ui/callback`, post-logout `<base URL>/ui/login`) |
 | `OIDC_SCOPE` | `openid profile email` | Scopes the UI requests |
 | `OIDC_READONLY_ISSUER_URLS` | empty | Further issuers whose tokens (any audience) may only look addresses up, comma or space separated |
-| `OIDC_LOGOUT_AUDIENCE` | `OIDC_CLIENT_ID` | `aud` of the provider's logout tokens (back-channel logout URL `<base URL>/auth/backchannel-logout`) |
+| `OIDC_LOGOUT_AUDIENCE` | same as `OIDC_CLIENT_ID` | `aud` of the provider's logout tokens (back-channel logout URL `<base URL>/auth/backchannel-logout`) |
 | `OIDC_LOGOUT_RETENTION` | `24h` | How long a logout is remembered; longer than access tokens live |
 | `CORS_ALLOWED_ORIGIN` | `*` | Browser origins allowed to call the API; list them for credentialed (client certificate) requests |
 | `PROXY_AUTH_HEADER` | empty (off) | Header in which an mTLS proxy names a verified client; such requests are read-only. Requires `TRUSTED_PROXIES` |
@@ -105,7 +115,7 @@ one.
 | `SERVICE_TOKEN_CLIENTS` | `tiles` | Services that get an API token over service discovery |
 | `SERVICE_TOKEN_TTL` | `168h` | Lifetime of those tokens |
 | `SERVICE_ANNOUNCE_INTERVAL` | `1m` | How often tmd-address announces itself |
-| `COLLECTORS_DIR` | `collectors` next to the binary (`/collectors` in the image) | Folder of the collector executables |
+| `COLLECTORS_DIR` | a `collectors` folder next to the binary (`/collectors` in the image) | Folder of the collector executables |
 | `COLLECTOR_ADMIN_GROUP` | empty (nobody) | `groups` claim value whose members manage collectors |
 | `COLLECTOR_TIMEOUT` | `10m` | A collector run is killed after this long |
 | `COLLECTOR_GEO_MAX_DISTANCE_M` | `100` | Geo objects without an address are attached to the nearest house number within this distance; `0` disables |

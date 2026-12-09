@@ -5,14 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/url"
-	"os"
 	"slices"
 	"strings"
 	"time"
 
 	"gorm.io/gorm"
 
+	"nilswitt.dev/tmd-address/internal/config"
 	"nilswitt.dev/tmd-address/internal/store"
 	"nilswitt.dev/tmd-kit/buildinfo"
 	"nilswitt.dev/tmd-kit/servicebus"
@@ -25,92 +24,33 @@ const discoveryServiceName = "address"
 // SERVICE_TOKEN_CLIENTS.
 var errClientNotAllowed = errors.New("this service may not get a token here")
 
-// discoveryConfig is how tmd-address announces itself to the other
-// services over RabbitMQ and hands them API tokens.
-type discoveryConfig struct {
-	// secret empty turns service discovery off.
-	secret   string
-	url      string
-	tokenTTL time.Duration
-	clients  []string
-	interval time.Duration
-}
-
-// readDiscoveryConfig reads SERVICE_DISCOVERY_SECRET, SERVICE_URL,
-// SERVICE_TOKEN_TTL, SERVICE_TOKEN_CLIENTS and SERVICE_ANNOUNCE_INTERVAL.
-func readDiscoveryConfig() (discoveryConfig, error) {
-	cfg := discoveryConfig{
-		secret: strings.TrimSpace(os.Getenv("SERVICE_DISCOVERY_SECRET")),
-		url:    strings.TrimSpace(os.Getenv("SERVICE_URL")),
-	}
-
-	for client := range strings.SplitSeq(getenvDefault("SERVICE_TOKEN_CLIENTS", defaultServiceTokenClients), ",") {
-		if client = strings.TrimSpace(client); client != "" {
-			cfg.clients = append(cfg.clients, client)
-		}
-	}
-
-	var err error
-	if cfg.tokenTTL, err = time.ParseDuration(getenvDefault("SERVICE_TOKEN_TTL", defaultServiceTokenTTL)); err != nil || cfg.tokenTTL < time.Hour {
-		return discoveryConfig{}, errors.New("SERVICE_TOKEN_TTL must be a duration of at least 1h, such as 168h")
-	}
-
-	if cfg.interval, err = time.ParseDuration(getenvDefault("SERVICE_ANNOUNCE_INTERVAL", defaultServiceAnnounce)); err != nil || cfg.interval < time.Second {
-		return discoveryConfig{}, errors.New("SERVICE_ANNOUNCE_INTERVAL must be a duration of at least 1s, such as 1m")
-	}
-
-	if cfg.secret == "" {
-		return cfg, nil
-	}
-
-	if len(cfg.secret) < servicebus.MinSecretLen {
-		return discoveryConfig{}, fmt.Errorf("SERVICE_DISCOVERY_SECRET must be at least %d bytes", servicebus.MinSecretLen)
-	}
-
-	if u, err := url.Parse(cfg.url); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return discoveryConfig{}, errors.New("SERVICE_URL must be the http(s):// URL the other services reach tmd-address at, e.g. http://address:8080")
-	}
-
-	return cfg, nil
-}
-
 // startDiscovery announces tmd-address on the broker at amqpURL and
 // answers the token requests of the allowed services, until ctx is done.
 // It does nothing without SERVICE_DISCOVERY_SECRET or AMQP_URL.
-func startDiscovery(ctx context.Context, db *gorm.DB, amqpURL string, build buildinfo.Info, host string) error {
-	cfg, err := readDiscoveryConfig()
-	if err != nil {
-		return err
-	}
-
-	if cfg.secret == "" {
-		return nil
-	}
-
-	if amqpURL == "" {
-		slog.Warn("SERVICE_DISCOVERY_SECRET is set but AMQP_URL is not; service discovery is off")
+func startDiscovery(ctx context.Context, db *gorm.DB, cfg config.Discovery, amqpURL string, build buildinfo.Info, host string) error {
+	if cfg.Secret == "" || amqpURL == "" {
 		return nil
 	}
 
 	bus, err := servicebus.New(servicebus.Options{
 		URL:    amqpURL,
-		Secret: []byte(cfg.secret),
+		Secret: []byte(cfg.Secret),
 		Name:   "tmd-address discovery " + host,
 		Self: servicebus.Announcement{
 			Service: discoveryServiceName, InstanceID: host, Name: "tmd-address " + host,
-			URL: cfg.url, Version: build.Version,
+			URL: cfg.URL, Version: build.Version,
 		},
-		AnnounceInterval: cfg.interval,
+		AnnounceInterval: cfg.AnnounceInterval,
 	})
 	if err != nil {
 		return fmt.Errorf("service discovery: %w", err)
 	}
 
-	bus.ServeTokens(tokenIssuer(store.NewAPITokenStore(db), cfg.clients, cfg.tokenTTL))
+	bus.ServeTokens(tokenIssuer(store.NewAPITokenStore(db), cfg.TokenClients, cfg.TokenTTL))
 
 	go bus.Run(ctx)
 
-	slog.Info("service discovery on", "url", cfg.url, "token_clients", strings.Join(cfg.clients, ", "))
+	slog.Info("service discovery on", "url", cfg.URL, "token_clients", strings.Join(cfg.TokenClients, ", "))
 
 	return nil
 }
