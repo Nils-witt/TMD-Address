@@ -1,6 +1,5 @@
 import { type SubmitEvent, useState } from 'react';
 import { Autocomplete, Button, Stack, TextField } from '@mui/material';
-import { useTranslation } from 'react-i18next';
 import type { Street, StreetInput } from '../../api/types';
 import CoordinateFields from '../../components/CoordinateFields';
 import ErrorBanner from '../../components/ErrorBanner';
@@ -25,7 +24,6 @@ function StreetForm({
   onClose: () => void;
   onSubmit: (input: StreetInput) => Promise<void>;
 }) {
-  const { t } = useTranslation();
   const [name, setName] = useState(street?.name ?? '');
   const [city, setCity] = useState(street?.city ?? defaults.city ?? '');
   const [district, setDistrict] = useState(street?.district ?? defaults.district ?? '');
@@ -41,7 +39,7 @@ function StreetForm({
     e.preventDefault();
     const coordinates = parseCoordinates(latitude, longitude);
     if (!coordinates) {
-      setError(t('fields.invalidCoordinates'));
+      setError('Enter a latitude between -90 and 90 and a longitude between -180 and 180.');
       return;
     }
     setError(null);
@@ -65,7 +63,7 @@ function StreetForm({
     <Stack component="form" spacing={3} className="street-dialog__form" onSubmit={handleSubmit}>
       <ErrorBanner message={error} />
       <TextField
-        label={t('fields.streetName')}
+        label="Street"
         size="small"
         required
         autoFocus
@@ -77,21 +75,17 @@ function StreetForm({
         options={cities}
         inputValue={city}
         onInputChange={(_, value) => setCity(value)}
-        renderInput={(params) => (
-          <TextField {...params} label={t('fields.city')} size="small" required />
-        )}
+        renderInput={(params) => <TextField {...params} label="City" size="small" required />}
       />
       <Autocomplete
         freeSolo
         options={[...new Set(districts.map((d) => d.name))]}
         inputValue={district}
         onInputChange={(_, value) => setDistrict(value)}
-        renderInput={(params) => (
-          <TextField {...params} label={t('fields.district')} size="small" required />
-        )}
+        renderInput={(params) => <TextField {...params} label="District" size="small" required />}
       />
       <TextField
-        label={t('fields.country')}
+        label="Country"
         size="small"
         required
         value={country}
@@ -105,10 +99,10 @@ function StreetForm({
       />
       <Stack direction="row" spacing={1} className="street-dialog__actions">
         <Button onClick={onClose} disabled={submitting}>
-          {t('common.cancel')}
+          Cancel
         </Button>
         <Button type="submit" variant="contained" disabled={submitting}>
-          {street ? t('common.save') : t('common.create')}
+          {street ? 'Save' : 'Create'}
         </Button>
       </Stack>
     </Stack>
@@ -129,15 +123,8 @@ export default function StreetDialog({
   onClose: () => void;
   onSubmit: (input: StreetInput) => Promise<void>;
 }) {
-  const { t } = useTranslation();
   return (
-    <Modal
-      open={open}
-      title={
-        street ? t('streetDialog.editTitle', { name: street.name }) : t('streetDialog.newTitle')
-      }
-      onClose={onClose}
-    >
+    <Modal open={open} title={street ? `Edit ${street.name}` : 'New street'} onClose={onClose}>
       <StreetForm street={street} defaults={defaults} onClose={onClose} onSubmit={onSubmit} />
     </Modal>
   );

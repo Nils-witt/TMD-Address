@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import { Alert } from '@mui/material';
 import type { Collector, CollectorRun, CollectorSettingsInput } from '../api/types';
 import ErrorBanner from '../components/ErrorBanner';
@@ -22,7 +21,6 @@ type Open =
   | { dialog: 'delete'; collector: Collector };
 
 export default function CollectorsPage() {
-  const { t } = useTranslation();
   const api = useApi();
   const confirm = useConfirm();
   const invalidate = useInvalidate();
@@ -80,9 +78,9 @@ export default function CollectorsPage() {
 
   const cancelRun = async (run: CollectorRun) => {
     const ok = await confirm({
-      title: t('collectors.cancelTitle'),
-      message: t('collectors.cancelMessage'),
-      confirmLabel: t('collectors.cancel'),
+      title: 'Cancel the run?',
+      message: 'The collector is stopped and nothing it returned is applied.',
+      confirmLabel: 'Cancel run',
       destructive: true,
     });
     if (!ok) return;
@@ -119,7 +117,7 @@ export default function CollectorsPage() {
       <ErrorBanner message={error ?? loadError} />
       {live === 'reconnecting' && (
         <Alert severity="warning" className="error-banner">
-          {t('collectors.liveUpdatesLost')}
+          Live updates are interrupted. Reconnecting…
         </Alert>
       )}
       <CollectorsTable

@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { useTranslation } from 'react-i18next';
 import { ErrorResponse, type User, type UserManager } from 'oidc-client-ts';
 import { Alert, Box } from '@mui/material';
 import { fetchUIConfig } from '../api/ApiClient.ts';
@@ -69,7 +68,6 @@ function SessionProvider({
   manager: UserManager;
   children: ReactNode;
 }) {
-  const { t } = useTranslation();
   const queryClient = useQueryClient();
   // undefined until the stored user has been read.
   const [user, setUserState] = useState<User | null | undefined>(undefined);
@@ -139,8 +137,8 @@ function SessionProvider({
     // announce an expiry that didn't happen.
     if (!userRef.current) return;
     void endSession();
-    setSessionMessage(t('auth.sessionExpired'));
-  }, [endSession, t]);
+    setSessionMessage('Your session has expired. Please sign in again.');
+  }, [endSession]);
 
   // Background refresh: renew shortly before the access token expires, so
   // requests rarely hit a 401 and an idle tab keeps its session. Failed

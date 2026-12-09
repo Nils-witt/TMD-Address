@@ -1,5 +1,4 @@
 import { Button, Link, Paper, Stack, Typography } from '@mui/material';
-import { useTranslation } from 'react-i18next';
 import type { Street } from '../../api/types';
 import { formatCoordinates, osmUrl } from '../../lib/format';
 import CollectorChip from '../../components/CollectorChip';
@@ -15,7 +14,6 @@ export default function StreetDetails({
   onEdit: () => void;
   onDelete: () => void;
 }) {
-  const { t } = useTranslation();
   return (
     <Paper className="street-details">
       <div className="street-details__text">
@@ -26,7 +24,7 @@ export default function StreetDetails({
           {[street.district, street.city, street.country].filter(Boolean).join(' · ')}
         </Typography>
         <Typography variant="body2" color="text.secondary">
-          {t('fields.coordinates')}:{' '}
+          Coordinates:{' '}
           <Link
             href={osmUrl(street.latitude, street.longitude)}
             target="_blank"
@@ -43,7 +41,7 @@ export default function StreetDetails({
         ) : (
           <>
             <Button variant="outlined" startIcon={<SymbolIcon name="edit" />} onClick={onEdit}>
-              {t('common.edit')}
+              Edit
             </Button>
             <Button
               variant="outlined"
@@ -51,7 +49,7 @@ export default function StreetDetails({
               startIcon={<SymbolIcon name="delete" />}
               onClick={onDelete}
             >
-              {t('common.delete')}
+              Delete
             </Button>
           </>
         )}

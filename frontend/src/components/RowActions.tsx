@@ -1,5 +1,4 @@
 import { IconButton, Tooltip } from '@mui/material';
-import { useTranslation } from 'react-i18next';
 import CollectorChip from './CollectorChip';
 import SymbolIcon from '@/components/symbols/SymbolIcon';
 
@@ -14,16 +13,15 @@ export default function RowActions({
   onEdit: () => void;
   onDelete: () => void;
 }) {
-  const { t } = useTranslation();
   if (collectorId) return <CollectorChip collectorId={collectorId} />;
   return (
     <>
-      <Tooltip title={t('common.edit')}>
+      <Tooltip title="Edit">
         <IconButton size="small" onClick={onEdit}>
           <SymbolIcon name="edit" fontSize="small" />
         </IconButton>
       </Tooltip>
-      <Tooltip title={t('common.delete')}>
+      <Tooltip title="Delete">
         <IconButton size="small" color="error" onClick={onDelete}>
           <SymbolIcon name="delete" fontSize="small" />
         </IconButton>

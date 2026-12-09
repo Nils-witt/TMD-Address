@@ -8,7 +8,6 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { useTranslation } from 'react-i18next';
 import type {
   Collector,
   CollectorSetting,
@@ -99,9 +98,8 @@ function SettingField({
   onChange: (value: string | boolean) => void;
   onClearChange: (clear: boolean) => void;
 }) {
-  const { t, i18n } = useTranslation();
-  const label = localized(setting.label, i18n.language);
-  const help = localized(setting.description, i18n.language);
+  const label = localized(setting.label);
+  const help = localized(setting.description);
 
   if (setting.type === 'boolean') {
     return (
@@ -122,7 +120,7 @@ function SettingField({
   const isSecret = setting.type === 'secret';
   const placeholder = isSecret
     ? secretSet
-      ? t('collectors.secretKeep')
+      ? 'Set. Leave empty to keep it.'
       : undefined
     : defaultHint(setting.default);
 
@@ -137,11 +135,9 @@ function SettingField({
         error={invalid}
         helperText={
           invalid
-            ? t(
-                setting.type === 'integer'
-                  ? 'collectors.invalidInteger'
-                  : 'collectors.invalidNumber',
-              )
+            ? setting.type === 'integer'
+              ? 'Enter a whole number.'
+              : 'Enter a number.'
             : help || undefined
         }
         placeholder={placeholder}
@@ -162,7 +158,7 @@ function SettingField({
               onChange={(e) => onClearChange(e.target.checked)}
             />
           }
-          label={t('collectors.secretClear')}
+          label="Remove the stored value"
         />
       )}
     </Stack>
@@ -180,7 +176,6 @@ export default function CollectorSettingsDialog({
   onClose: () => void;
   onSave: (id: string, input: CollectorSettingsInput) => Promise<void>;
 }) {
-  const { t } = useTranslation();
   const [draft, setDraft] = useState<Draft>(() => (collector ? initialDraft(collector) : {}));
   const [clearSecrets, setClearSecrets] = useState<Set<string>>(new Set());
   const [invalid, setInvalid] = useState<string | null>(null);
@@ -215,11 +210,7 @@ export default function CollectorSettingsDialog({
   };
 
   return (
-    <Modal
-      open
-      title={t('collectors.settingsTitle', { name: collector.name || collector.id })}
-      onClose={onClose}
-    >
+    <Modal open title={`Settings of ${collector.name || collector.id}`} onClose={onClose}>
       <Stack
         component="form"
         spacing={3}
@@ -241,10 +232,10 @@ export default function CollectorSettingsDialog({
         ))}
         <Stack direction="row" spacing={1} className="collector-settings-dialog__actions">
           <Button onClick={onClose} disabled={saving}>
-            {t('common.cancel')}
+            Cancel
           </Button>
           <Button type="submit" variant="contained" disabled={saving}>
-            {t('common.save')}
+            Save
           </Button>
         </Stack>
       </Stack>

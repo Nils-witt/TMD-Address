@@ -1,6 +1,5 @@
 import { type SubmitEvent, useState } from 'react';
 import { Button, Chip, Stack, TextField, Typography } from '@mui/material';
-import { useTranslation } from 'react-i18next';
 import type { Collector } from '../../api/types';
 import ErrorBanner from '../../components/ErrorBanner';
 import Modal from '../../components/Modal';
@@ -22,7 +21,6 @@ export default function CollectorScheduleDialog({
   onClose: () => void;
   onSave: (id: string, schedule: string) => Promise<void>;
 }) {
-  const { t } = useTranslation();
   const [schedule, setSchedule] = useState(collector?.schedule ?? '');
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -46,11 +44,7 @@ export default function CollectorScheduleDialog({
   };
 
   return (
-    <Modal
-      open
-      title={t('collectors.scheduleTitle', { name: collector.name || collector.id })}
-      onClose={onClose}
-    >
+    <Modal open title={`Schedule of ${collector.name || collector.id}`} onClose={onClose}>
       <Stack
         component="form"
         spacing={3}
@@ -59,18 +53,20 @@ export default function CollectorScheduleDialog({
       >
         <ErrorBanner message={error} />
         <TextField
-          label={t('collectors.scheduleLabel')}
+          label="Cron expression"
           size="small"
           placeholder="0 3 * * *"
           autoComplete="off"
-          helperText={t('collectors.scheduleHelp')}
+          helperText={
+            'Minute, hour, day of month, month and day of week, such as "0 3 * * *" for every night at 03:00, or "@daily", "@hourly", "@every 6h". Prefix CRON_TZ=Europe/Berlin to set the time zone; without it, the server\'s time zone applies. Leave empty for manual runs only.'
+          }
           slotProps={{ htmlInput: { spellCheck: false }, inputLabel: { shrink: true } }}
           value={schedule}
           onChange={(e) => setSchedule(e.target.value)}
         />
         <Stack spacing={1}>
           <Typography variant="caption" color="text.secondary">
-            {t('collectors.scheduleExamples')}
+            Examples
           </Typography>
           <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
             {EXAMPLES.map((ex) => (
@@ -87,14 +83,14 @@ export default function CollectorScheduleDialog({
         <Stack direction="row" spacing={1} className="collector-settings-dialog__actions">
           {collector.schedule && (
             <Button color="error" onClick={() => void save('')} disabled={saving}>
-              {t('collectors.scheduleRemove')}
+              Remove schedule
             </Button>
           )}
           <Button onClick={onClose} disabled={saving}>
-            {t('common.cancel')}
+            Cancel
           </Button>
           <Button type="submit" variant="contained" disabled={saving}>
-            {t('common.save')}
+            Save
           </Button>
         </Stack>
       </Stack>

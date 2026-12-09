@@ -15,6 +15,7 @@ describe('localized', () => {
 
   it('takes a plain string as is, and nothing as empty', () => {
     expect(localized('Token', 'de')).toBe('Token');
+    expect(localized({ de: 'Schlüssel', en: 'Key' })).toBe('Key');
     expect(localized(undefined, 'en')).toBe('');
     expect(localized({}, 'en')).toBe('');
   });

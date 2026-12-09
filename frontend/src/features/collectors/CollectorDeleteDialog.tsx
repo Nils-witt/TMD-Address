@@ -9,7 +9,6 @@ import {
   DialogTitle,
   FormControlLabel,
 } from '@mui/material';
-import { useTranslation } from 'react-i18next';
 import type { Collector } from '../../api/types';
 import ErrorBanner from '../../components/ErrorBanner';
 import { errorMessage } from '../../lib/errors';
@@ -24,7 +23,6 @@ export default function CollectorDeleteDialog({
   onClose: () => void;
   onDelete: (id: string, deleteData: boolean) => Promise<void>;
 }) {
-  const { t } = useTranslation();
   const [deleteData, setDeleteData] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -43,22 +41,23 @@ export default function CollectorDeleteDialog({
 
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
-      <DialogTitle>
-        {t('collectors.deleteTitle', { name: collector.name || collector.id })}
-      </DialogTitle>
+      <DialogTitle>{`Delete ${collector.name || collector.id}?`}</DialogTitle>
       <DialogContent>
         <ErrorBanner message={error} />
-        <DialogContentText>{t('collectors.deleteMessage')}</DialogContentText>
+        <DialogContentText>
+          Its settings and runs are deleted. The streets, house numbers and geo objects it owns
+          become manual ones that can be edited here, unless you delete them too.
+        </DialogContentText>
         <FormControlLabel
           control={
             <Checkbox checked={deleteData} onChange={(e) => setDeleteData(e.target.checked)} />
           }
-          label={t('collectors.deleteData')}
+          label="Also delete the rows it owns (rows others depend on become manual instead)"
         />
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose} disabled={deleting}>
-          {t('common.cancel')}
+          Cancel
         </Button>
         <Button
           color="error"
@@ -66,7 +65,7 @@ export default function CollectorDeleteDialog({
           onClick={() => void handleDelete()}
           disabled={deleting}
         >
-          {t('common.delete')}
+          Delete
         </Button>
       </DialogActions>
     </Dialog>

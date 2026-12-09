@@ -1,5 +1,4 @@
 import { Autocomplete, Button, TextField } from '@mui/material';
-import { useTranslation } from 'react-i18next';
 import { useCities, useDistricts } from '../../hooks/useStreets';
 import './StreetsToolbar.scss';
 import SymbolIcon from '@/components/symbols/SymbolIcon';
@@ -21,7 +20,6 @@ export default function StreetsToolbar({
   onNameChange: (name: string) => void;
   onCreate: () => void;
 }) {
-  const { t } = useTranslation();
   const { data: cities } = useCities();
   const { data: districts } = useDistricts(city);
   const districtNames = [...new Set(districts.map((d) => d.name))];
@@ -30,7 +28,7 @@ export default function StreetsToolbar({
     <div className="streets-toolbar">
       <div className="streets-toolbar__filters">
         <TextField
-          label={t('streets.searchLabel')}
+          label="Search street"
           size="small"
           value={name}
           onChange={(e) => onNameChange(e.target.value)}
@@ -40,20 +38,18 @@ export default function StreetsToolbar({
           value={city || null}
           onChange={(_, value) => onCityChange(value ?? '')}
           className="streets-toolbar__select"
-          renderInput={(params) => <TextField {...params} label={t('fields.city')} size="small" />}
+          renderInput={(params) => <TextField {...params} label="City" size="small" />}
         />
         <Autocomplete
           options={districtNames}
           value={district || null}
           onChange={(_, value) => onDistrictChange(value ?? '')}
           className="streets-toolbar__select"
-          renderInput={(params) => (
-            <TextField {...params} label={t('fields.district')} size="small" />
-          )}
+          renderInput={(params) => <TextField {...params} label="District" size="small" />}
         />
       </div>
       <Button variant="contained" startIcon={<SymbolIcon name="add" />} onClick={onCreate}>
-        {t('streets.newStreet')}
+        New street
       </Button>
     </div>
   );

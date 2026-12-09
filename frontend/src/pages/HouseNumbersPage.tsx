@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
-import { useTranslation } from 'react-i18next';
 import type { HouseNumber, HouseNumberInput } from '../api/types';
 import ErrorBanner from '../components/ErrorBanner';
 import HouseNumberDialog from '../features/house-numbers/HouseNumberDialog';
@@ -27,7 +26,6 @@ function compareRows(a: HouseNumberRow, b: HouseNumberRow): number {
 }
 
 export default function HouseNumbersPage() {
-  const { t } = useTranslation();
   const api = useApi();
   const confirm = useConfirm();
   const invalidate = useInvalidate();
@@ -97,12 +95,9 @@ export default function HouseNumbersPage() {
 
   const onDelete = async ({ houseNumber, street }: HouseNumberRow) => {
     const ok = await confirm({
-      title: t('houseNumbers.deleteTitle'),
-      message: t('houseNumbers.deleteMessage', {
-        number: formatHouseNumber(houseNumber),
-        street: street?.name ?? '',
-      }),
-      confirmLabel: t('common.delete'),
+      title: 'Delete house number?',
+      message: `Delete ${street?.name ?? ''} ${formatHouseNumber(houseNumber)}?`,
+      confirmLabel: 'Delete',
       destructive: true,
     });
     if (!ok) return;

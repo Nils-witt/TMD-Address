@@ -9,7 +9,6 @@ import {
   TextField,
   Tooltip,
 } from '@mui/material';
-import { useTranslation } from 'react-i18next';
 import type { APITokenInput, CreatedAPIToken } from '../../api/types';
 import ErrorBanner from '../../components/ErrorBanner';
 import Modal from '../../components/Modal';
@@ -33,7 +32,6 @@ function TokenForm({
   onClose: () => void;
   onSubmit: (input: APITokenInput) => Promise<void>;
 }) {
-  const { t } = useTranslation();
   const [name, setName] = useState('');
   const [expiryDays, setExpiryDays] = useState<number>(DEFAULT_EXPIRY_DAYS);
   const [error, setError] = useState<string | null>(null);
@@ -55,8 +53,8 @@ function TokenForm({
     <Stack component="form" spacing={3} className="api-token-dialog__body" onSubmit={handleSubmit}>
       <ErrorBanner message={error} />
       <TextField
-        label={t('apiTokens.name')}
-        helperText={t('apiTokens.nameHelp')}
+        label="Name"
+        helperText={'What the token is for, e.g. "import script".'}
         size="small"
         required
         autoFocus
@@ -66,23 +64,23 @@ function TokenForm({
       />
       <TextField
         select
-        label={t('apiTokens.expiry')}
+        label="Expiration"
         size="small"
         value={expiryDays}
         onChange={(e) => setExpiryDays(Number(e.target.value))}
       >
         {EXPIRY_DAYS.map((days) => (
           <MenuItem key={days} value={days}>
-            {days ? t('apiTokens.expiryDays', { count: days }) : t('apiTokens.never')}
+            {days ? `${days} days` : 'Never'}
           </MenuItem>
         ))}
       </TextField>
       <Stack direction="row" spacing={1} className="api-token-dialog__actions">
         <Button onClick={onClose} disabled={submitting}>
-          {t('common.cancel')}
+          Cancel
         </Button>
         <Button type="submit" variant="contained" disabled={submitting}>
-          {t('common.create')}
+          Create
         </Button>
       </Stack>
     </Stack>
@@ -90,7 +88,6 @@ function TokenForm({
 }
 
 function CreatedToken({ token, onClose }: { token: CreatedAPIToken; onClose: () => void }) {
-  const { t } = useTranslation();
   const [copied, setCopied] = useState(false);
   const [copyFailed, setCopyFailed] = useState(false);
 
@@ -105,24 +102,22 @@ function CreatedToken({ token, onClose }: { token: CreatedAPIToken; onClose: () 
 
   return (
     <Stack spacing={3} className="api-token-dialog__body">
-      <Alert severity="warning">{t('apiTokens.copyNow')}</Alert>
+      <Alert severity="warning">Copy the token now. It won't be shown again.</Alert>
       <TextField
         label={token.name}
         size="small"
         value={token.token}
         error={copyFailed}
-        helperText={copyFailed ? t('apiTokens.copyFailed') : undefined}
+        helperText={
+          copyFailed ? 'Copying failed. Select the token and copy it manually.' : undefined
+        }
         slotProps={{
           htmlInput: { readOnly: true, className: 'api-token-dialog__secret' },
           input: {
             endAdornment: (
               <InputAdornment position="end">
-                <Tooltip title={copied ? t('apiTokens.copied') : t('apiTokens.copy')}>
-                  <IconButton
-                    aria-label={t('apiTokens.copy')}
-                    onClick={() => void copy()}
-                    edge="end"
-                  >
+                <Tooltip title={copied ? 'Copied' : 'Copy'}>
+                  <IconButton aria-label="Copy" onClick={() => void copy()} edge="end">
                     {copied ? <SymbolIcon name="check" /> : <SymbolIcon name="content_copy" />}
                   </IconButton>
                 </Tooltip>
@@ -134,7 +129,7 @@ function CreatedToken({ token, onClose }: { token: CreatedAPIToken; onClose: () 
       />
       <Stack direction="row" className="api-token-dialog__actions">
         <Button variant="contained" onClick={onClose}>
-          {t('apiTokens.done')}
+          Done
         </Button>
       </Stack>
     </Stack>
@@ -153,15 +148,10 @@ export default function APITokenDialog({
   onClose: () => void;
   onCreate: (input: APITokenInput) => Promise<CreatedAPIToken>;
 }) {
-  const { t } = useTranslation();
   const [created, setCreated] = useState<CreatedAPIToken | null>(null);
 
   return (
-    <Modal
-      open={open}
-      title={created ? t('apiTokens.createdTitle') : t('apiTokens.newTitle')}
-      onClose={onClose}
-    >
+    <Modal open={open} title={created ? 'Token created' : 'New API token'} onClose={onClose}>
       {created ? (
         <CreatedToken token={created} onClose={onClose} />
       ) : (

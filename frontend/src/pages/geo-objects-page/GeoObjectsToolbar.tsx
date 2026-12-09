@@ -1,5 +1,4 @@
 import { Autocomplete, Button, TextField } from '@mui/material';
-import { useTranslation } from 'react-i18next';
 import { useGeoObjectGroups } from '../../hooks/useGeoObjects';
 import './GeoObjectsToolbar.scss';
 import SymbolIcon from '@/components/symbols/SymbolIcon';
@@ -21,14 +20,13 @@ export default function GeoObjectsToolbar({
   onCreate: () => void;
   onDeleteSelected: () => void;
 }) {
-  const { t } = useTranslation();
   const groups = useGeoObjectGroups();
 
   return (
     <div className="geo-objects-toolbar">
       <div className="geo-objects-toolbar__filters">
         <TextField
-          label={t('geoObjects.searchLabel')}
+          label="Search name"
           size="small"
           value={name}
           onChange={(e) => onNameChange(e.target.value)}
@@ -38,7 +36,7 @@ export default function GeoObjectsToolbar({
           value={group || null}
           onChange={(_, value) => onGroupChange(value ?? '')}
           className="geo-objects-toolbar__select"
-          renderInput={(params) => <TextField {...params} label={t('fields.group')} size="small" />}
+          renderInput={(params) => <TextField {...params} label="Group" size="small" />}
         />
       </div>
       <div className="geo-objects-toolbar__actions">
@@ -49,11 +47,11 @@ export default function GeoObjectsToolbar({
             startIcon={<SymbolIcon name="delete" />}
             onClick={onDeleteSelected}
           >
-            {t('geoObjects.deleteSelected', { count: selectedCount })}
+            Delete {selectedCount} selected
           </Button>
         )}
         <Button variant="contained" startIcon={<SymbolIcon name="add" />} onClick={onCreate}>
-          {t('geoObjects.newGeoObject')}
+          Add geo object
         </Button>
       </div>
     </div>

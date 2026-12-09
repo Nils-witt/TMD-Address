@@ -88,8 +88,8 @@ This prints the collector's metadata to stdout. It must exit with 0 within
 
 A **localized text** is either a plain string, used for every language, or
 an object that maps two-letter language codes to strings, such as
-`{"en": "…", "de": "…"}`. The UI shows the user's language, then `en`, then
-any other.
+`{"en": "…", "de": "…"}`. The UI, which is in English only, shows `en`, else
+any other. Other languages are kept for the clients that read them.
 
 ## `collect`
 

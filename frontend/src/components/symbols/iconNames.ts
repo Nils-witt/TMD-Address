@@ -21,7 +21,6 @@ export const ICON_NAMES = [
   'settings',
   'stop',
   'sync',
-  'translate',
   'upload_file',
 ] as const satisfies readonly MaterialSymbol[];
 

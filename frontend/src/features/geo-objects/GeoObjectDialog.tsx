@@ -1,6 +1,5 @@
 import { type SubmitEvent, useMemo, useState } from 'react';
 import { Autocomplete, Button, MenuItem, Stack, TextField } from '@mui/material';
-import { useTranslation } from 'react-i18next';
 import type { GeoObject, GeoObjectInput, Street } from '../../api/types';
 import CoordinateFields from '../../components/CoordinateFields';
 import ErrorBanner from '../../components/ErrorBanner';
@@ -26,7 +25,6 @@ function StreetPicker({
   value: Street | null;
   onChange: (street: Street | null) => void;
 }) {
-  const { t } = useTranslation();
   const [input, setInput] = useState(value ? formatStreet(value) : '');
   const search = useDebouncedValue(input.trim());
   // While the input shows the chosen street, there is nothing to search for.
@@ -55,12 +53,10 @@ function StreetPicker({
       loading={searching && loading}
       noOptionsText={
         input.trim().length < MIN_STREET_SEARCH
-          ? t('geoObjectDialog.streetSearchHint')
-          : t('streets.empty')
+          ? 'Type at least 2 letters of the street name.'
+          : 'No streets match.'
       }
-      renderInput={(params) => (
-        <TextField {...params} label={t('fields.streetName')} size="small" required />
-      )}
+      renderInput={(params) => <TextField {...params} label="Street" size="small" required />}
     />
   );
 }
@@ -79,7 +75,6 @@ function GeoObjectForm({
   onClose: () => void;
   onSubmit: (input: GeoObjectInput) => Promise<void>;
 }) {
-  const { t } = useTranslation();
   const [name, setName] = useState(geoObject?.name ?? '');
   const [group, setGroup] = useState(geoObject?.group ?? '');
   const [street, setStreet] = useState<Street | null>(initialStreet);
@@ -114,12 +109,12 @@ function GeoObjectForm({
   const handleSubmit = async (e: SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!street) {
-      setError(t('geoObjectDialog.streetRequired'));
+      setError('Choose a street.');
       return;
     }
     const coordinates = parseCoordinates(latitude, longitude);
     if (!coordinates) {
-      setError(t('fields.invalidCoordinates'));
+      setError('Enter a latitude between -90 and 90 and a longitude between -180 and 180.');
       return;
     }
     setError(null);
@@ -143,7 +138,7 @@ function GeoObjectForm({
     <Stack component="form" spacing={3} className="geo-object-dialog__form" onSubmit={handleSubmit}>
       <ErrorBanner message={error} />
       <TextField
-        label={t('fields.name')}
+        label="Name"
         size="small"
         required
         autoFocus
@@ -155,13 +150,11 @@ function GeoObjectForm({
         options={groups}
         inputValue={group}
         onInputChange={(_, value) => setGroup(value)}
-        renderInput={(params) => (
-          <TextField {...params} label={t('fields.group')} size="small" required />
-        )}
+        renderInput={(params) => <TextField {...params} label="Group" size="small" required />}
       />
       {fixedStreet ? (
         <TextField
-          label={t('fields.streetName')}
+          label="Street"
           size="small"
           disabled
           value={street ? formatStreet(street) : ''}
@@ -171,15 +164,15 @@ function GeoObjectForm({
       )}
       <TextField
         select
-        label={t('fields.houseNumber')}
+        label="House number"
         size="small"
         disabled={!street}
         value={houseNumberId}
         onChange={(e) => onHouseNumberChange(e.target.value)}
-        helperText={t('geoObjectDialog.houseNumberHelp')}
+        helperText="Optional. Choosing one fills in empty coordinates with its position."
       >
         <MenuItem value="">
-          <em>{t('geoObjectDialog.noHouseNumber')}</em>
+          <em>None</em>
         </MenuItem>
         {/* Keeps the current value valid while the street's house numbers load. */}
         {houseNumberId && !sortedHouseNumbers.some((h) => h.id === houseNumberId) && (
@@ -193,11 +186,11 @@ function GeoObjectForm({
       </TextField>
       {geoObject?.externalId && (
         <TextField
-          label={t('geoObjectDialog.externalId')}
+          label="External ID"
           size="small"
           disabled
           value={geoObject.externalId}
-          helperText={t('geoObjectDialog.externalIdHelp')}
+          helperText="Set by the system that syncs this object. Its next sync overwrites changes made here."
         />
       )}
       <CoordinateFields
@@ -208,10 +201,10 @@ function GeoObjectForm({
       />
       <Stack direction="row" spacing={1} className="geo-object-dialog__actions">
         <Button onClick={onClose} disabled={submitting}>
-          {t('common.cancel')}
+          Cancel
         </Button>
         <Button type="submit" variant="contained" disabled={submitting}>
-          {geoObject ? t('common.save') : t('common.create')}
+          {geoObject ? 'Save' : 'Create'}
         </Button>
       </Stack>
     </Stack>
@@ -236,15 +229,10 @@ export default function GeoObjectDialog({
   onClose: () => void;
   onSubmit: (input: GeoObjectInput) => Promise<void>;
 }) {
-  const { t } = useTranslation();
   return (
     <Modal
       open={open}
-      title={
-        geoObject
-          ? t('geoObjectDialog.editTitle', { name: geoObject.name })
-          : t('geoObjectDialog.newTitle')
-      }
+      title={geoObject ? `Edit ${geoObject.name}` : 'New geo object'}
       onClose={onClose}
     >
       <GeoObjectForm

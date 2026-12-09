@@ -10,7 +10,6 @@ import {
   RadioGroup,
   TextField,
 } from '@mui/material';
-import { useTranslation } from 'react-i18next';
 import { isSourceSelectionValid, type SourceSelection } from './sourceSelection';
 import './SourceFilterFields.scss';
 
@@ -31,24 +30,19 @@ export default function SourceFilterFields({
   collectorOptions: string[];
   disabled?: boolean;
 }) {
-  const { t } = useTranslation();
   const invalid = !isSourceSelectionValid(value);
 
   return (
     <FormControl className="source-filter-fields" disabled={disabled} error={invalid}>
-      <FormLabel id={`${id}-scope`}>{t('transfer.sources')}</FormLabel>
+      <FormLabel id={`${id}-scope`}>Data</FormLabel>
       <RadioGroup
         row
         aria-labelledby={`${id}-scope`}
         value={value.scope}
         onChange={(e) => onChange({ ...value, scope: e.target.value as SourceSelection['scope'] })}
       >
-        <FormControlLabel value="all" control={<Radio />} label={t('transfer.allSources')} />
-        <FormControlLabel
-          value="selected"
-          control={<Radio />}
-          label={t('transfer.selectedSources')}
-        />
+        <FormControlLabel value="all" control={<Radio />} label="All data" />
+        <FormControlLabel value="selected" control={<Radio />} label="Only from" />
       </RadioGroup>
       {value.scope === 'selected' && (
         <div className="source-filter-fields__sources">
@@ -59,7 +53,7 @@ export default function SourceFilterFields({
                 onChange={(e) => onChange({ ...value, manual: e.target.checked })}
               />
             }
-            label={t('transfer.manualData')}
+            label="Manual data"
           />
           <Autocomplete
             multiple
@@ -83,14 +77,16 @@ export default function SourceFilterFields({
               <TextField
                 {...params}
                 id={`${id}-collectors`}
-                label={t('transfer.collectors')}
-                placeholder={t('transfer.collectorsPlaceholder')}
+                label="Collectors"
+                placeholder="Collector ID"
                 size="small"
               />
             )}
           />
           <FormHelperText>
-            {invalid ? t('transfer.chooseSource') : t('transfer.dependentRowsHint')}
+            {invalid
+              ? 'Choose manual data, a collector, or both.'
+              : 'The streets and house numbers that chosen rows are on come along, whoever owns them.'}
           </FormHelperText>
         </div>
       )}

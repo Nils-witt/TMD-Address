@@ -12,7 +12,6 @@ import {
   TableRow,
   Typography,
 } from '@mui/material';
-import { useTranslation } from 'react-i18next';
 import RowActions from '../../components/RowActions';
 import type { HouseNumber, Street } from '../../api/types';
 import { formatCoordinates, formatHouseNumber, osmUrl } from '../../lib/format';
@@ -39,7 +38,6 @@ export default function HouseNumbersListTable({
   onEdit: (h: HouseNumber) => void;
   onDelete: (row: HouseNumberRow) => void;
 }) {
-  const { t } = useTranslation();
   const [page, setPage] = useState(0);
   const [rowsPerPage, setRowsPerPage] = useState<number>(ROWS_PER_PAGE_OPTIONS[1]);
 
@@ -54,13 +52,13 @@ export default function HouseNumbersListTable({
         <Table stickyHeader size="small">
           <TableHead>
             <TableRow>
-              <TableCell>{t('fields.streetName')}</TableCell>
-              <TableCell>{t('fields.number')}</TableCell>
-              <TableCell>{t('fields.postcode')}</TableCell>
-              <TableCell>{t('fields.district')}</TableCell>
-              <TableCell>{t('fields.city')}</TableCell>
-              <TableCell>{t('fields.coordinates')}</TableCell>
-              <TableCell align="right">{t('common.actions')}</TableCell>
+              <TableCell>Street</TableCell>
+              <TableCell>Number</TableCell>
+              <TableCell>Postcode</TableCell>
+              <TableCell>District</TableCell>
+              <TableCell>City</TableCell>
+              <TableCell>Coordinates</TableCell>
+              <TableCell align="right">Actions</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
@@ -102,7 +100,7 @@ export default function HouseNumbersListTable({
           color="text.secondary"
           className="house-numbers-list-table__empty"
         >
-          {t('houseNumbers.emptyList')}
+          No house numbers match.
         </Typography>
       )}
       <TablePagination
@@ -111,7 +109,7 @@ export default function HouseNumbersListTable({
         page={currentPage}
         rowsPerPage={rowsPerPage}
         rowsPerPageOptions={ROWS_PER_PAGE_OPTIONS}
-        labelRowsPerPage={t('common.rowsPerPage')}
+        labelRowsPerPage="Rows per page"
         onPageChange={(_, next) => setPage(next)}
         onRowsPerPageChange={(e) => {
           setRowsPerPage(Number(e.target.value));

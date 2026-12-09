@@ -13,7 +13,6 @@ import {
   TableRow,
   Typography,
 } from '@mui/material';
-import { useTranslation } from 'react-i18next';
 import RowActions from '../../components/RowActions';
 import type { GeoObject, Street } from '../../api/types';
 import { useHouseNumbersById } from '../../hooks/useGeoObjects';
@@ -46,7 +45,6 @@ export default function GeoObjectsListTable({
   onEdit: (row: GeoObjectRow) => void;
   onDelete: (row: GeoObjectRow) => void;
 }) {
-  const { t } = useTranslation();
   const [page, setPage] = useState(0);
   const [rowsPerPage, setRowsPerPage] = useState<number>(ROWS_PER_PAGE_OPTIONS[1]);
 
@@ -88,16 +86,16 @@ export default function GeoObjectsListTable({
                   indeterminate={selected.size > 0 && !allSelected}
                   disabled={selectable.length === 0}
                   onChange={toggleAll}
-                  slotProps={{ input: { 'aria-label': t('geoObjects.selectAll') } }}
+                  slotProps={{ input: { 'aria-label': 'Select all geo objects' } }}
                 />
               </TableCell>
-              <TableCell>{t('fields.name')}</TableCell>
-              <TableCell>{t('fields.group')}</TableCell>
-              <TableCell>{t('fields.streetName')}</TableCell>
-              <TableCell>{t('fields.houseNumber')}</TableCell>
-              <TableCell>{t('fields.city')}</TableCell>
-              <TableCell>{t('fields.coordinates')}</TableCell>
-              <TableCell align="right">{t('common.actions')}</TableCell>
+              <TableCell>Name</TableCell>
+              <TableCell>Group</TableCell>
+              <TableCell>Street</TableCell>
+              <TableCell>House number</TableCell>
+              <TableCell>City</TableCell>
+              <TableCell>Coordinates</TableCell>
+              <TableCell align="right">Actions</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
@@ -115,7 +113,7 @@ export default function GeoObjectsListTable({
                       disabled={Boolean(g.collectorId)}
                       onChange={() => toggle(g.id)}
                       slotProps={{
-                        input: { 'aria-label': t('geoObjects.select', { name: g.name }) },
+                        input: { 'aria-label': `Select ${g.name}` },
                       }}
                     />
                   </TableCell>
@@ -156,7 +154,7 @@ export default function GeoObjectsListTable({
           color="text.secondary"
           className="geo-objects-list-table__empty"
         >
-          {t('geoObjects.emptyList')}
+          No geo objects match.
         </Typography>
       )}
       <TablePagination
@@ -165,7 +163,7 @@ export default function GeoObjectsListTable({
         page={currentPage}
         rowsPerPage={rowsPerPage}
         rowsPerPageOptions={ROWS_PER_PAGE_OPTIONS}
-        labelRowsPerPage={t('common.rowsPerPage')}
+        labelRowsPerPage="Rows per page"
         onPageChange={(_, next) => setPage(next)}
         onRowsPerPageChange={(e) => {
           setRowsPerPage(Number(e.target.value));

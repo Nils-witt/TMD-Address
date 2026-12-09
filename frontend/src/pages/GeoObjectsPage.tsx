@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
-import { useTranslation } from 'react-i18next';
 import type { GeoObjectInput } from '../api/types';
 import ErrorBanner from '../components/ErrorBanner';
 import GeoObjectDialog from '../features/geo-objects/GeoObjectDialog';
@@ -25,7 +24,6 @@ function compareRows(a: GeoObjectRow, b: GeoObjectRow): number {
 }
 
 export default function GeoObjectsPage() {
-  const { t } = useTranslation();
   const api = useApi();
   const confirm = useConfirm();
   const invalidate = useInvalidate();
@@ -92,9 +90,9 @@ export default function GeoObjectsPage() {
 
   const onDelete = async ({ geoObject }: GeoObjectRow) => {
     const ok = await confirm({
-      title: t('geoObjects.deleteTitle'),
-      message: t('geoObjects.deleteMessage', { name: geoObject.name, group: geoObject.group }),
-      confirmLabel: t('common.delete'),
+      title: 'Delete geo object?',
+      message: `Delete ${geoObject.name} (${geoObject.group})?`,
+      confirmLabel: 'Delete',
       destructive: true,
     });
     if (!ok) return;
@@ -110,9 +108,13 @@ export default function GeoObjectsPage() {
   const onDeleteSelected = async () => {
     const ids = [...selected];
     const ok = await confirm({
-      title: t('geoObjects.deleteSelectedTitle', { count: ids.length }),
-      message: t('geoObjects.deleteSelectedMessage', { count: ids.length }),
-      confirmLabel: t('common.delete'),
+      title:
+        ids.length === 1 ? `Delete ${ids.length} geo object?` : `Delete ${ids.length} geo objects?`,
+      message:
+        ids.length === 1
+          ? 'Delete the selected geo object? This cannot be undone.'
+          : `Delete the ${ids.length} selected geo objects? This cannot be undone.`,
+      confirmLabel: 'Delete',
       destructive: true,
     });
     if (!ok) return;

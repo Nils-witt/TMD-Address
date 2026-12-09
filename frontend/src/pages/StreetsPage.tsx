@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
-import { useTranslation } from 'react-i18next';
 import type { Street, StreetInput } from '../api/types';
 import ErrorBanner from '../components/ErrorBanner';
 import StreetDialog from '../features/streets/StreetDialog';
@@ -14,7 +13,6 @@ import StreetsTable from './streets-page/StreetsTable';
 import StreetsToolbar from './streets-page/StreetsToolbar';
 
 export default function StreetsPage() {
-  const { t } = useTranslation();
   const api = useApi();
   const confirm = useConfirm();
   const invalidate = useInvalidate();
@@ -68,9 +66,9 @@ export default function StreetsPage() {
 
   const onDelete = async (street: Street) => {
     const ok = await confirm({
-      title: t('streets.deleteTitle'),
-      message: t('streets.deleteMessage', { name: street.name, city: street.city }),
-      confirmLabel: t('common.delete'),
+      title: 'Delete street?',
+      message: `Delete ${street.name} in ${street.city} together with all of its house numbers and geo objects?`,
+      confirmLabel: 'Delete',
       destructive: true,
     });
     if (!ok) return;

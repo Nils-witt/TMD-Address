@@ -19,13 +19,10 @@
     "@emotion/styled": "11.14.1",
     "@mui/material": "9.6.0",
     "@tanstack/react-query": "5.108.5",
-    "i18next": "27.2.11",
-    "i18next-browser-languagedetector": "8.3.1",
     "material-symbols": "0.50.0",
     "oidc-client-ts": "3.5.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "react-i18next": "18.0.3",
     "react-router": "8.5.3"
   },
   "devDependencies": {
