@@ -16,9 +16,10 @@ import (
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 
-	"nilswitt.dev/tmd-address/internal/collector"
+	"nilswitt.dev/tmd-address/internal/infrastructure/collectorexec"
 	"nilswitt.dev/tmd-address/internal/infrastructure/postgres"
 	"nilswitt.dev/tmd-address/internal/infrastructure/postgres/postgrestest"
+	collectors "nilswitt.dev/tmd-address/internal/usecase/collectors"
 	"nilswitt.dev/tmd-kit/tokens/apitoken"
 )
 
@@ -45,7 +46,7 @@ esac
 type collectorAPIFixture struct {
 	apiClient
 
-	runner   *collector.Runner
+	runner   *collectors.Runner
 	adminJWT string
 	userJWT  string
 }
@@ -66,7 +67,7 @@ func newCollectorAPIFixture(t *testing.T) collectorAPIFixture {
 	provider, oidc := newTestOIDC(t)
 
 	cs := postgres.NewCollectorStore(db)
-	runner := collector.NewRunner(cs, collector.Config{
+	runner := collectors.NewRunner(cs, collectorexec.Processes{}, collectors.Config{
 		Dir: dir, Timeout: time.Minute, RunHistory: 10, LogFlushInterval: 50 * time.Millisecond,
 	})
 	t.Cleanup(runner.Wait)
@@ -337,7 +338,7 @@ func TestCollectorAPI_Schedule(t *testing.T) {
 	var runs []domain.CollectorRun
 	f.expect(http.MethodGet, "/api/collectors/demo/runs", f.adminJWT, "", http.StatusOK, &runs)
 
-	if len(runs) != 1 || runs[0].TriggeredBy != postgres.TriggeredBySchedule || runs[0].Status != domain.RunSucceeded {
+	if len(runs) != 1 || runs[0].TriggeredBy != domain.TriggeredBySchedule || runs[0].Status != domain.RunSucceeded {
 		t.Fatalf("runs = %+v, want one succeeded scheduled run", runs)
 	}
 

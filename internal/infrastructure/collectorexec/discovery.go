@@ -1,4 +1,4 @@
-package collector
+package collectorexec
 
 import (
 	"context"
@@ -25,6 +25,10 @@ var idPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
 
 // maxErrorLog caps the stderr quoted in a describe error.
 const maxErrorLog = 500
+
+// maxDescribeLog caps the stderr kept from describe, of which maxErrorLog
+// bytes are quoted once the trailing whitespace is gone.
+const maxDescribeLog = 64 << 10
 
 // Discover scans dir for collectors and describes each one, allowing each
 // describeTimeout. Problems with single files make them invalid collectors
@@ -89,13 +93,15 @@ func describe(ctx context.Context, id, path string, timeout time.Duration) (*con
 	ctx, cancel := context.WithTimeoutCause(ctx, timeout, fmt.Errorf("describe timed out after %s", timeout))
 	defer cancel()
 
-	result, err := runCommand(ctx, path, []string{"describe"}, baseEnv(os.LookupEnv, id), nil)
+	stderr := &tailWriter{max: maxDescribeLog}
+
+	result, err := runCommand(ctx, path, []string{"describe"}, baseEnv(os.LookupEnv, id), stderr)
 	if err != nil {
 		return nil, err.Error()
 	}
 
 	if result.exitCode != 0 {
-		return nil, fmt.Sprintf("describe exited with status %d%s", result.exitCode, quoteLog(result.log))
+		return nil, fmt.Sprintf("describe exited with status %d%s", result.exitCode, quoteLog(stderr.String()))
 	}
 
 	d, err := contract.DecodeDescription(result.stdout)

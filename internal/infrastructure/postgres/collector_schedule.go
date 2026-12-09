@@ -9,10 +9,6 @@ import (
 	"nilswitt.dev/tmd-address/internal/domain"
 )
 
-// TriggeredBySchedule is the CollectorRun.TriggeredBy of runs the schedule
-// started.
-const TriggeredBySchedule = "schedule"
-
 // UpdateSchedule sets the collector's schedule, or removes it for an empty
 // expr, and returns the updated collector. Runs are due from now on, so a
 // new schedule never starts runs for times that have already passed. It

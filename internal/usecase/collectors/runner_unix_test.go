@@ -1,16 +1,19 @@
 //go:build unix
 
-package collector
+package collectors
 
 import (
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"nilswitt.dev/tmd-address/internal/domain"
 
+	"nilswitt.dev/tmd-address/internal/infrastructure/collectorexec"
 	"nilswitt.dev/tmd-address/internal/infrastructure/postgres"
 	"nilswitt.dev/tmd-address/internal/infrastructure/postgres/postgrestest"
 )
@@ -31,6 +34,19 @@ esac
 `
 }
 
+// writeScript writes an executable shell script and returns its path.
+func writeScript(t *testing.T, dir, name, body string) string {
+	t.Helper()
+
+	path := filepath.Join(dir, name)
+	//nolint:gosec // a collector script has to be executable
+	if err := os.WriteFile(path, []byte("#!/bin/sh\n"+body), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	return path
+}
+
 type runnerFixture struct {
 	runner *Runner
 	cs     *postgres.CollectorStore
@@ -44,7 +60,7 @@ func newRunnerFixture(t *testing.T, collectBody string, timeout time.Duration) r
 	writeScript(t, dir, "test.sh", collectorScript(collectBody))
 	writeScript(t, dir, "broken", "exit 1")
 
-	f := runnerFixture{runner: NewRunner(cs, Config{
+	f := runnerFixture{runner: NewRunner(cs, collectorexec.Processes{}, Config{
 		Dir: dir, Timeout: timeout, RunHistory: 10, LogFlushInterval: 50 * time.Millisecond,
 	}), cs: cs}
 

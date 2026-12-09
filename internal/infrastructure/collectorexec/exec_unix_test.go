@@ -1,6 +1,6 @@
 //go:build unix
 
-package collector
+package collectorexec
 
 import (
 	"context"
@@ -51,14 +51,16 @@ func TestRunCommand(t *testing.T) {
 
 			path := writeScript(t, t.TempDir(), "c", tt.body)
 
-			result, err := runCommand(t.Context(), path, []string{"collect"}, []string{"PATH=/bin:/usr/bin", "ONLY=given"}, nil)
+			stderr := &tailWriter{max: maxDescribeLog}
+
+			result, err := runCommand(t.Context(), path, []string{"collect"}, []string{"PATH=/bin:/usr/bin", "ONLY=given"}, stderr)
 			if err != nil {
 				t.Fatal(err)
 			}
 
-			if string(result.stdout) != tt.wantOut || result.log != tt.wantLog || result.exitCode != tt.wantExit {
+			if string(result.stdout) != tt.wantOut || stderr.String() != tt.wantLog || result.exitCode != tt.wantExit {
 				t.Errorf("result = %q, %q, %d; want %q, %q, %d",
-					result.stdout, result.log, result.exitCode, tt.wantOut, tt.wantLog, tt.wantExit)
+					result.stdout, stderr.String(), result.exitCode, tt.wantOut, tt.wantLog, tt.wantExit)
 			}
 		})
 	}

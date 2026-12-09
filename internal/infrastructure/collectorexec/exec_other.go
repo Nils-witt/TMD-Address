@@ -1,10 +1,11 @@
 //go:build !unix
 
-package collector
+package collectorexec
 
 import (
 	"context"
 	"errors"
+	"io"
 )
 
 // Supported reports whether collectors can run on this OS.
@@ -14,11 +15,10 @@ var errUnsupported = errors.New("collectors are only supported on Unix-like syst
 
 type commandResult struct {
 	stdout   []byte
-	log      string
 	exitCode int
 }
 
-func runCommand(context.Context, string, []string, []string, *tailBuffer) (commandResult, error) {
+func runCommand(context.Context, string, []string, []string, io.Writer) (commandResult, error) {
 	return commandResult{}, errUnsupported
 }
 

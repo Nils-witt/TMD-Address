@@ -13,14 +13,14 @@ import (
 
 	"github.com/google/uuid"
 
-	"nilswitt.dev/tmd-address/internal/collector"
 	"nilswitt.dev/tmd-address/internal/domain/contract"
 	"nilswitt.dev/tmd-address/internal/infrastructure/postgres"
+	collectors "nilswitt.dev/tmd-address/internal/usecase/collectors"
 )
 
 // CollectorConfig wires the collector routes. A nil Runner disables them.
 type CollectorConfig struct {
-	Runner *collector.Runner
+	Runner *collectors.Runner
 	Store  *postgres.CollectorStore
 	// AdminGroup is the group whose members may manage collectors. Empty
 	// lets nobody.
@@ -35,7 +35,7 @@ const (
 	maxRunsLimit     = 100
 	// reloadWriteTimeout gives a reload time to describe every collector,
 	// beyond the server's default write timeout.
-	reloadWriteTimeout = collector.DescribeTimeout + 10*time.Second
+	reloadWriteTimeout = collectors.DescribeTimeout + 10*time.Second
 )
 
 func registerCollectorRoutes(rg gin.IRouter, cfg CollectorConfig) {
@@ -234,20 +234,20 @@ func handleDeleteCollector(cs *postgres.CollectorStore) gin.HandlerFunc {
 	}
 }
 
-func handleStartRun(runner *collector.Runner) gin.HandlerFunc {
+func handleStartRun(runner *collectors.Runner) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		p, _ := principalFrom(c.Request.Context())
 
 		run, err := runner.Start(c.Request.Context(), c.Param("id"), p.Name)
 
-		var missing *collector.MissingSettingsError
+		var missing *collectors.MissingSettingsError
 
 		switch {
 		case errors.Is(err, domain.ErrNotFound):
 			writeError(c, http.StatusNotFound, "collector not found")
 		case errors.As(err, &missing):
 			writeError(c, http.StatusBadRequest, err.Error())
-		case errors.Is(err, collector.ErrUnavailable), errors.Is(err, domain.ErrRunActive):
+		case errors.Is(err, collectors.ErrUnavailable), errors.Is(err, domain.ErrRunActive):
 			writeError(c, http.StatusConflict, err.Error())
 		case err != nil:
 			writeError(c, http.StatusInternalServerError, err.Error())
@@ -312,7 +312,7 @@ func handleCancelRun(cfg CollectorConfig) gin.HandlerFunc {
 			return
 		}
 
-		if err := cfg.Runner.Cancel(id); errors.Is(err, collector.ErrRunNotActive) {
+		if err := cfg.Runner.Cancel(id); errors.Is(err, collectors.ErrRunNotActive) {
 			if _, err := cfg.Store.GetRun(c.Request.Context(), id); errors.Is(err, domain.ErrNotFound) {
 				writeError(c, http.StatusNotFound, "run not found")
 				return

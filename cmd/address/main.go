@@ -17,9 +17,10 @@ import (
 	"nilswitt.dev/tmd-address/frontend"
 	"nilswitt.dev/tmd-address/internal/api"
 	"nilswitt.dev/tmd-address/internal/api/spa"
-	"nilswitt.dev/tmd-address/internal/collector"
 	"nilswitt.dev/tmd-address/internal/config"
+	"nilswitt.dev/tmd-address/internal/infrastructure/collectorexec"
 	"nilswitt.dev/tmd-address/internal/infrastructure/postgres"
+	collectors "nilswitt.dev/tmd-address/internal/usecase/collectors"
 	"nilswitt.dev/tmd-kit/buildinfo"
 	"nilswitt.dev/tmd-kit/health"
 	"nilswitt.dev/tmd-kit/logging"
@@ -211,7 +212,7 @@ func pingDatabase(db *pgxpool.Pool) func(context.Context) error {
 // collectors folder once, and starts the scheduler. A folder that can't be scanned is logged, not
 // fatal: it can be fixed and reloaded from the UI.
 func setUpCollectors(ctx context.Context, settings config.Collectors, cs *postgres.CollectorStore) (api.CollectorConfig, error) {
-	if !collector.Supported {
+	if !collectorexec.Supported {
 		slog.Warn("collectors are not supported on this OS; their routes are disabled")
 		return api.CollectorConfig{}, nil
 	}
@@ -227,7 +228,7 @@ func setUpCollectors(ctx context.Context, settings config.Collectors, cs *postgr
 		slog.Warn("marked collector runs interrupted by the last shutdown as failed", "runs", n)
 	}
 
-	runner := collector.NewRunner(cs, cfg)
+	runner := collectors.NewRunner(cs, collectorexec.Processes{}, cfg)
 
 	found, err := runner.Reload(ctx)
 	if err != nil {
@@ -245,8 +246,8 @@ func setUpCollectors(ctx context.Context, settings config.Collectors, cs *postgr
 
 // collectorConfig is the runner's configuration. An unset COLLECTORS_DIR
 // is the collectors folder next to the binary.
-func collectorConfig(c config.Collectors) (collector.Config, error) {
-	cfg := collector.Config{
+func collectorConfig(c config.Collectors) (collectors.Config, error) {
+	cfg := collectors.Config{
 		Dir:                  c.Dir,
 		Timeout:              c.Timeout,
 		GeoMaxDistanceMeters: c.GeoMaxDistanceMeters,
@@ -256,7 +257,7 @@ func collectorConfig(c config.Collectors) (collector.Config, error) {
 	if cfg.Dir == "" {
 		exe, err := os.Executable()
 		if err != nil {
-			return collector.Config{}, fmt.Errorf("locate the collectors folder: %w; set COLLECTORS_DIR", err)
+			return collectors.Config{}, fmt.Errorf("locate the collectors folder: %w; set COLLECTORS_DIR", err)
 		}
 
 		cfg.Dir = filepath.Join(filepath.Dir(exe), "collectors")

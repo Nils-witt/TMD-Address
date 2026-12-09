@@ -1,11 +1,15 @@
-package collector
+// Package collectors is the collectors use case: it discovers collectors,
+// runs them in the background, on demand or on their schedules, applies
+// their output and tells subscribers how the runs go. The Store and
+// Processes ports are implemented in infrastructure.
+package collectors
 
 import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
-	"os"
 	"strings"
 	"sync"
 	"time"
@@ -15,7 +19,6 @@ import (
 	"github.com/google/uuid"
 
 	"nilswitt.dev/tmd-address/internal/domain/contract"
-	"nilswitt.dev/tmd-address/internal/infrastructure/postgres"
 )
 
 // DescribeTimeout bounds `<exe> describe`.
@@ -63,10 +66,41 @@ type Config struct {
 	ScheduleCheckInterval time.Duration
 }
 
+// Store keeps the collectors, their runs and the rows they own.
+type Store interface {
+	Get(ctx context.Context, id string) (domain.Collector, error)
+	List(ctx context.Context) ([]domain.Collector, error)
+	SaveDiscovered(ctx context.Context, found []domain.Discovered) error
+	CreateRun(ctx context.Context, collectorID, triggeredBy string) (domain.CollectorRun, error)
+	SetRunPhase(ctx context.Context, runID uuid.UUID, phase domain.RunPhase) error
+	SetRunLog(ctx context.Context, runID uuid.UUID, log string) error
+	FinishRun(ctx context.Context, runID uuid.UUID, outcome domain.RunOutcome, keep int) (domain.CollectorRun, error)
+	// Sync applies a run's output to the rows the collector owns.
+	Sync(
+		ctx context.Context, collectorID string, out contract.Output, opts domain.SyncOptions,
+	) (domain.SyncStats, []domain.SyncIssue, error)
+	DueScheduledRuns(ctx context.Context, now time.Time) ([]domain.Collector, error)
+	// ClaimScheduledRun reports whether this instance may start c's run due
+	// at now; of several instances, one may.
+	ClaimScheduledRun(ctx context.Context, c domain.Collector, now time.Time) (bool, error)
+}
+
+// Processes finds the collectors and runs them.
+type Processes interface {
+	// Discover scans dir for collectors and describes each one, allowing
+	// each describeTimeout.
+	Discover(ctx context.Context, dir string, describeTimeout time.Duration) ([]domain.Discovered, error)
+	// Collect runs c's collect command for the run, writing its stderr to
+	// log, and returns its stdout and exit code, -1 if it has none. A
+	// non-zero exit is not an error.
+	Collect(ctx context.Context, c domain.Collector, runID uuid.UUID, log io.Writer) (stdout []byte, exitCode int, err error)
+}
+
 // Runner discovers collectors and runs them in the background, one run per
 // collector at a time.
 type Runner struct {
-	store *postgres.CollectorStore
+	store Store
+	procs Processes
 	cfg   Config
 
 	// reloadMu serializes scans of the collectors folder.
@@ -79,10 +113,11 @@ type Runner struct {
 	events *broadcaster
 }
 
-// NewRunner returns a Runner that keeps its state in cs.
-func NewRunner(cs *postgres.CollectorStore, cfg Config) *Runner {
+// NewRunner returns a Runner that keeps its state in store and runs the
+// collectors with procs.
+func NewRunner(store Store, procs Processes, cfg Config) *Runner {
 	return &Runner{
-		store: cs, cfg: cfg, cancel: map[uuid.UUID]context.CancelCauseFunc{}, events: newBroadcaster(),
+		store: store, procs: procs, cfg: cfg, cancel: map[uuid.UUID]context.CancelCauseFunc{}, events: newBroadcaster(),
 	}
 }
 
@@ -100,7 +135,7 @@ func (r *Runner) Reload(ctx context.Context) ([]domain.Collector, error) {
 	r.reloadMu.Lock()
 	defer r.reloadMu.Unlock()
 
-	found, err := Discover(ctx, r.cfg.Dir, DescribeTimeout)
+	found, err := r.procs.Discover(ctx, r.cfg.Dir, DescribeTimeout)
 	if err != nil {
 		return nil, err
 	}
@@ -113,8 +148,8 @@ func (r *Runner) Reload(ctx context.Context) ([]domain.Collector, error) {
 }
 
 // Start begins a run of the collector and returns it while it runs. It
-// returns postgres.ErrNotFound, ErrUnavailable, a *MissingSettingsError, or
-// postgres.ErrRunActive.
+// returns domain.ErrNotFound, ErrUnavailable, a *MissingSettingsError, or
+// domain.ErrRunActive.
 func (r *Runner) Start(ctx context.Context, collectorID, triggeredBy string) (domain.CollectorRun, error) {
 	c, err := r.store.Get(ctx, collectorID)
 	if err != nil {
@@ -200,41 +235,32 @@ func (r *Runner) execute(ctx context.Context, run domain.CollectorRun, c domain.
 }
 
 func (r *Runner) collectAndSync(ctx context.Context, run domain.CollectorRun, c domain.Collector) domain.RunOutcome {
-	failed := func(format string, args ...any) domain.RunOutcome {
-		return domain.RunOutcome{Status: domain.RunFailed, Error: new(fmt.Sprintf(format, args...))}
-	}
-
-	env, err := collectEnv(baseEnv(os.LookupEnv, c.ID), run.ID, c.SettingsSchema, c.Settings)
-	if err != nil {
-		return failed("%v", err)
-	}
-
 	timeout := fmt.Errorf("timed out after %s", r.cfg.Timeout)
 	collectCtx, cancel := context.WithTimeoutCause(ctx, r.cfg.Timeout, timeout)
 	logBuf := &tailBuffer{max: maxLogBytes}
 	stopLog := r.streamLog(ctx, run, logBuf)
-	result, err := runCommand(collectCtx, c.Path, []string{"collect"}, env, logBuf)
+	stdout, exitCode, err := r.procs.Collect(collectCtx, c, run.ID, logBuf)
 
 	// The log is final once the process is gone; FinishRun saves it. Waiting
 	// for the last save keeps it from racing the phase change and FinishRun.
 	stopLog()
 	cancel()
 
-	outcome := domain.RunOutcome{Log: result.log}
-	if result.exitCode >= 0 {
-		outcome.ExitCode = &result.exitCode
+	outcome := domain.RunOutcome{Log: logBuf.String()}
+	if exitCode >= 0 {
+		outcome.ExitCode = &exitCode
 	}
 
 	switch {
 	case err != nil:
 		outcome.Status, outcome.Error = domain.RunFailed, new(err.Error())
 		return outcome
-	case result.exitCode != 0:
-		outcome.Status, outcome.Error = domain.RunFailed, new(fmt.Sprintf("the collector exited with status %d", result.exitCode))
+	case exitCode != 0:
+		outcome.Status, outcome.Error = domain.RunFailed, new(fmt.Sprintf("the collector exited with status %d", exitCode))
 		return outcome
 	}
 
-	out, err := contract.DecodeOutput(result.stdout)
+	out, err := contract.DecodeOutput(stdout)
 	if err != nil {
 		outcome.Status, outcome.Error = domain.RunFailed, new(err.Error())
 		return outcome

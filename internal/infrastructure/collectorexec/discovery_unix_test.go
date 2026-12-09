@@ -1,6 +1,6 @@
 //go:build unix
 
-package collector
+package collectorexec
 
 import (
 	"os"

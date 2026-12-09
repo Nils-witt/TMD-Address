@@ -14,7 +14,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 
-	"nilswitt.dev/tmd-address/internal/collector"
+	collectors "nilswitt.dev/tmd-address/internal/usecase/collectors"
 )
 
 const (
@@ -74,7 +74,7 @@ func webSocketToken(r *http.Request) (string, bool) {
 // handleCollectorEvents pushes run updates over a WebSocket, so the UI can
 // follow runs without polling. Updates missed while disconnected are not
 // replayed: a client reloads the runs whenever it (re)connects.
-func handleCollectorEvents(runner *collector.Runner, revoked TokenRevocations) gin.HandlerFunc {
+func handleCollectorEvents(runner *collectors.Runner, revoked TokenRevocations) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		// The server's read and write timeouts are meant for one request,
 		// not for a connection that stays open.

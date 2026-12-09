@@ -212,3 +212,7 @@ type SyncOptions struct {
 	// without a usable address to the nearest house number. 0 disables it.
 	GeoMaxDistanceMeters float64
 }
+
+// TriggeredBySchedule is the CollectorRun.TriggeredBy of runs the schedule
+// started.
+const TriggeredBySchedule = "schedule"

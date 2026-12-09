@@ -1,12 +1,13 @@
 //go:build unix
 
-package collector
+package collectorexec
 
 import (
 	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"syscall"
@@ -23,17 +24,15 @@ const waitDelay = 5 * time.Second
 // commandResult is what a collector command produced.
 type commandResult struct {
 	stdout   []byte
-	log      string
 	exitCode int
 }
 
 // runCommand runs path with args in a fresh temporary directory, with env as
-// its whole environment and no stdin. Its stderr goes to stderr, or to a
-// fresh buffer if that is nil, and ends up in the result's log. It runs in its own process group,
-// which is killed when ctx ends and once the command exits, so children it
-// started don't outlive it. A non-zero exit is not an error; failing to
-// start and ctx ending are.
-func runCommand(ctx context.Context, path string, args, env []string, stderr *tailBuffer) (commandResult, error) {
+// its whole environment and no stdin, writing its stderr to stderr. It runs
+// in its own process group, which is killed when ctx ends and once the
+// command exits, so children it started don't outlive it. A non-zero exit is
+// not an error; failing to start and ctx ending are.
+func runCommand(ctx context.Context, path string, args, env []string, stderr io.Writer) (commandResult, error) {
 	dir, err := os.MkdirTemp("", "tmd-address-collector-*")
 	if err != nil {
 		return commandResult{}, fmt.Errorf("create working directory: %w", err)
@@ -42,10 +41,6 @@ func runCommand(ctx context.Context, path string, args, env []string, stderr *ta
 	defer func() { _ = os.RemoveAll(dir) }()
 
 	var stdout bytes.Buffer
-
-	if stderr == nil {
-		stderr = &tailBuffer{max: maxLogBytes}
-	}
 
 	// The path comes from the collectors folder, which only the operator
 	// controls; running what's there is the point.
@@ -65,7 +60,7 @@ func runCommand(ctx context.Context, path string, args, env []string, stderr *ta
 	// Children the collector left behind go with it.
 	_ = killGroup(cmd.Process.Pid)
 
-	result := commandResult{stdout: stdout.Bytes(), log: stderr.String(), exitCode: cmd.ProcessState.ExitCode()}
+	result := commandResult{stdout: stdout.Bytes(), exitCode: cmd.ProcessState.ExitCode()}
 
 	if ctx.Err() != nil {
 		return result, context.Cause(ctx)
