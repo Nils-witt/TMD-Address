@@ -1,6 +1,6 @@
 //go:build unix
 
-package collectors
+package collectors_test
 
 import (
 	"encoding/json"
@@ -16,6 +16,7 @@ import (
 	"nilswitt.dev/tmd-address/internal/infrastructure/collectorexec"
 	"nilswitt.dev/tmd-address/internal/infrastructure/postgres"
 	"nilswitt.dev/tmd-address/internal/infrastructure/postgres/postgrestest"
+	"nilswitt.dev/tmd-address/internal/usecase/collectors"
 )
 
 // collectorScript is a collector that describes itself with one required
@@ -48,7 +49,7 @@ func writeScript(t *testing.T, dir, name, body string) string {
 }
 
 type runnerFixture struct {
-	runner *Runner
+	runner *collectors.Runner
 	cs     *postgres.CollectorStore
 }
 
@@ -60,7 +61,7 @@ func newRunnerFixture(t *testing.T, collectBody string, timeout time.Duration) r
 	writeScript(t, dir, "test.sh", collectorScript(collectBody))
 	writeScript(t, dir, "broken", "exit 1")
 
-	f := runnerFixture{runner: NewRunner(cs, collectorexec.Processes{}, Config{
+	f := runnerFixture{runner: collectors.NewRunner(cs, collectorexec.Processes{}, collectors.Config{
 		Dir: dir, Timeout: timeout, RunHistory: 10, LogFlushInterval: 50 * time.Millisecond,
 	}), cs: cs}
 
@@ -171,8 +172,8 @@ func TestRunner_StartRefusals(t *testing.T) {
 	f := newRunnerFixture(t, "sleep 30", time.Minute)
 	ctx := t.Context()
 
-	if _, err := f.runner.Start(ctx, "broken", "tester"); !errors.Is(err, ErrUnavailable) {
-		t.Errorf("invalid collector: err = %v, want ErrUnavailable", err)
+	if _, err := f.runner.Start(ctx, "broken", "tester"); !errors.Is(err, collectors.ErrUnavailable) {
+		t.Errorf("invalid collector: err = %v, want collectors.ErrUnavailable", err)
 	}
 
 	if _, err := f.runner.Start(ctx, "absent", "tester"); !errors.Is(err, domain.ErrNotFound) {
@@ -183,9 +184,9 @@ func TestRunner_StartRefusals(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	var missing *MissingSettingsError
+	var missing *collectors.MissingSettingsError
 	if _, err := f.runner.Start(ctx, "test", "tester"); !errors.As(err, &missing) || missing.Keys[0] != "street" {
-		t.Errorf("missing setting: err = %v, want a MissingSettingsError for street", err)
+		t.Errorf("missing setting: err = %v, want a collectors.MissingSettingsError for street", err)
 	}
 
 	if _, err := f.cs.UpdateSettings(ctx, "test", domain.SettingsInput{"street": json.RawMessage(`"Main"`)}); err != nil {
@@ -207,8 +208,8 @@ func TestRunner_StartRefusals(t *testing.T) {
 
 	f.runner.Wait()
 
-	if err := f.runner.Cancel(run.ID); !errors.Is(err, ErrRunNotActive) {
-		t.Errorf("cancelling a finished run: err = %v, want ErrRunNotActive", err)
+	if err := f.runner.Cancel(run.ID); !errors.Is(err, collectors.ErrRunNotActive) {
+		t.Errorf("cancelling a finished run: err = %v, want collectors.ErrRunNotActive", err)
 	}
 
 	if run, _ = f.cs.GetRun(ctx, run.ID); run.Status != domain.RunCancelled || run.Stats != nil {

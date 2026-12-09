@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"nilswitt.dev/tmd-address/internal/domain"
+	"nilswitt.dev/tmd-address/internal/usecase/collectors"
 )
 
 // Processes runs the collectors as processes on this machine. It is the
@@ -37,3 +38,5 @@ func (Processes) Collect(
 
 	return result.stdout, result.exitCode, err
 }
+
+var _ collectors.Processes = Processes{}

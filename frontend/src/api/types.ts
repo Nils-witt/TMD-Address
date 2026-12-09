@@ -1,4 +1,4 @@
-// Mirrors the schemas in internal/api/openapi.yaml.
+// Mirrors the schemas in internal/delivery/http/openapi.yaml.
 
 export interface StreetInput {
   city: string;
