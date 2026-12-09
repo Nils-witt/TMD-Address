@@ -10,7 +10,8 @@ suggests addresses from it while a user types, and the tile server
 ([TMD-Tiles](https://github.com/Nils-witt/TMD-Tiles)) pushes its geo objects
 here and looks addresses up. To run it behind a reverse proxy (TLS, forwarded
 headers, WebSockets, body sizes, rate limiting, mTLS), see
-[docs/REVERSE-PROXY.md](docs/REVERSE-PROXY.md).
+[docs/REVERSE-PROXY.md](docs/REVERSE-PROXY.md). Coming from address-serv, read
+[docs/UPGRADING.md](docs/UPGRADING.md) first.
 
 ## Features
 
@@ -169,37 +170,6 @@ CI runs the Go tests, golangci-lint, govulncheck, the UI's format check, lint, t
 the shared section of `CLAUDE.md` with the TMD root's copy. The TMD repository is private, so the check reads it with
 the Actions secret `TMD_ROOT_TOKEN`, a fine-grained token that can only read Nils-witt/TMD's contents. Dependabot runs
 get no Actions secrets and skip the comparison.
-
-## Upgrading
-
-The schema is managed by [goose](https://github.com/pressly/goose) migrations, applied on every start (one instance at a
-time, under an advisory lock). The first migration is a baseline that takes over the schema the GORM releases built: it
-creates only what is missing. Upgrade a database to the last GORM release first. Those releases refused to start on
-duplicate house numbers, street external IDs or geo object names and listed them; the baseline no longer checks.
-
-The API tokens move to tmd-kit's format (`tmd_address_api_…`): the upgrade drops the `asv_` tokens, which stop working.
-Users issue new ones in the UI. A service that holds one in its configuration (the tile server's `ADDRESS_TOKEN`)
-needs a new one too, from a user or as a service account's token (`POST /api/service-accounts/<name>/tokens`, for
-members of `ADMIN_GROUP`). Tokens handed out by service discovery are renewed on their own.
-
-The environment variables take the names every TMD service shares. The old ones are no longer read; the server warns
-about any that are still set, and names them when a required variable is missing:
-
-| Old | New |
-| --- | --- |
-| `LISTEN_ADDR` | `HTTP_ADDR` |
-| `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `POSTGRES_SSLMODE` | `DATABASE_URL` only, now required |
-| `OIDC_ISSUER_URL` | `OIDC_ISSUER` |
-| `OIDC_SCOPE` | `OIDC_SCOPES` |
-| `OIDC_READONLY_ISSUER_URLS` | `OIDC_READONLY_ISSUERS`, comma-separated only |
-| `COLLECTOR_ADMIN_GROUP` | `ADMIN_GROUP` |
-| `CORS_ALLOWED_ORIGIN` | `CORS_ALLOWED_ORIGINS` |
-
-`OIDC_CLIENT_ID` is now required, and `OIDC_AUDIENCE` defaults to it (before, it was the other way round): set both
-to keep a deployment that set only `OIDC_AUDIENCE` working. `OIDC_GROUPS_CLAIM`, `OIDC_TRUSTED_ISSUERS` and
-`OIDC_DISCOVERY_TIMEOUT` are new. `GET /healthz` is gone: probes use `/health`, `/ready` or `/api/status`. Universam's
-SPA used it for its connection status and now checks `GET /api/suggest/streets` instead; with an older SPA the status
-shows HTTP 404 while lookups still work.
 
 ## Releasing
 

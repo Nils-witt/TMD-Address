@@ -36,7 +36,7 @@ bearer token.
 - Use `GET /ready` as the health check (no token needed): it answers 503
   while the database is unreachable or the server is shutting down.
   `GET /health` only says the process is up. Forward `GET /api/status`
-  (build and instance, no token) too. `/healthz` is gone: it answers 404.
+  (build and instance, no token) too.
 - Not cache `/api/` responses: they depend on the caller's token.
 
 ## Rate limiting
