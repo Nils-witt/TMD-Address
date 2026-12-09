@@ -64,7 +64,7 @@ Each directory is its own Git repository with its own `main`. The TMD root does 
 - Service discovery: tmd-kit `servicebus` over the same broker (topic exchange `tmd.services`, HMAC-signed with `SERVICE_DISCOVERY_SECRET`). tmd-address announces `SERVICE_URL` and answers token requests of `SERVICE_TOKEN_CLIENTS` with `apitoken.Service.Replace` (owner `service:<client>`, name `auto:<instance>`), wired in `cmd/address/discovery.go`.
 - User events: tmd-kit `userbus` (fanout exchange `tmd.users`, durable queue `tmd.users.address`) revokes the API tokens of users the API's directory sync disables (`tokens.Store.RevokeOwner`), wired in `cmd/address/users.go`. Needs `AMQP_URL`.
 - Logging, probes and shutdown come from tmd-kit too: `logging` (slog, `LOG_LEVEL`, `LOG_FORMAT`), `health` (`/health`, `/ready` with a database check, `/api/status`, and the `address healthcheck` subcommand of the image's `HEALTHCHECK`). On SIGTERM `/ready` turns 503 and the server lets requests in flight finish.
-- `frontend/`: Vite + React 19 + MUI + TanStack Query + i18next (locales `en` and `de`). `frontend/embed.go` embeds `frontend/dist`. `dist/.gitkeep` keeps the embed compiling before the first build.
+- `frontend/`: Vite + React 19 + MUI + TanStack Query + react-router 8, in English only (no i18n library; D22), with the SPA's tooling (exact pins, oxlint, Prettier, vitest). Icons are Material Symbols (`SymbolIcon`), from a font subset to the names in `src/components/symbols/iconNames.ts` that `scripts/subset-icon-font.mjs` writes on `predev`/`prebuild` into the ignored `src/styles/generated/`. Its conventions are in `frontend/README.md`. `frontend/embed.go` embeds `frontend/dist`. `dist/.gitkeep` keeps the embed compiling before the first build.
 - Collectors: executables in `COLLECTORS_DIR` that return addresses for the app to sync. `internal/domain/contract` holds the contract types (documented in `docs/collectors/contract.md`). `internal/usecase/collectors` (`Runner`) runs them in the background, on demand or on their schedules, and streams the runs' progress; it reaches the database through its `Store` port (`postgres.CollectorStore`) and the executables through its `Processes` port (`internal/infrastructure/collectorexec`, which discovers them and runs them as processes, Unix only). The sync itself is `postgres.CollectorStore.Sync`. Rows have a `collector_id`; API writes to owned rows answer 409.
 
 ## Commands
@@ -75,7 +75,7 @@ docker compose up -d postgres           # local DB on port 5438 (.env.example's 
 cp .env.example .env                    # then set OIDC_ISSUER and OIDC_CLIENT_ID (required)
 make help                               # list the targets
 make run                                # go run ./cmd/address
-make test                               # go test -race -shuffle=on ./...
+make test                               # go test -race -shuffle=on ./..., and the UI's vitest tests
 make lint                               # golangci-lint (whole module) + oxlint
 make vuln                               # govulncheck
 make check                              # lint, vuln and test: what CI runs
@@ -83,12 +83,13 @@ go mod tidy -diff                       # CI fails if go.mod isn't tidy
 
 # Frontend (run from frontend/)
 npm ci
-npm run dev                             # proxies /api, /ui-config, /docs to :8080
+npm run dev                             # proxies /api, /ui-config, /docs, /health, /ready to :8080
 npm run build                           # tsc -b && vite build, output goes to dist/ and is embedded by Go
 npm run lint && npm run format:check    # oxlint + prettier; run `npm run format` to fix
+npm test                                # vitest
 ```
 
-Run `make hooks` once per clone: the pre-commit hook in `.githooks/` checks hygiene and secrets, and runs `go mod tidy -diff`, the format check, golangci-lint and the short tests when Go files changed, and oxlint and Prettier when `frontend/` changed.
+Run `make hooks` once per clone: the pre-commit hook in `.githooks/` checks hygiene and secrets, and runs `go mod tidy -diff`, the format check, golangci-lint and the short tests when Go files changed, and oxlint, Prettier, `tsc -b` and the UI tests when `frontend/` changed.
 
 ## Tests
 
@@ -103,7 +104,7 @@ Run `make hooks` once per clone: the pre-commit hook in `.githooks/` checks hygi
 
 ## Conventions
 
-- **A feature change touches every layer.** That means the domain type, the store method and its test, the API handler and its test, `internal/delivery/http/openapi.yaml`, and, when the feature is user-facing, the frontend (`src/api/ApiClient.ts` + `types.ts`, a hook in `src/hooks/`, the page or dialog, and **both** `en` and `de` translation files).
+- **A feature change touches every layer.** That means the domain type, the store method and its test, the API handler and its test, `internal/delivery/http/openapi.yaml`, and, when the feature is user-facing, the frontend (`src/api/ApiClient.ts` + `types.ts`, a hook in `src/hooks/`, the page or dialog, with its text in English where it is shown).
 - Errors: the store returns `domain.ErrNotFound` (mapped from `pgx.ErrNoRows` by `notFound`, or from no affected row by `execOne`). Constraint violations are `*pgconn.PgError`s: `isUniqueViolation` and `isForeignKeyViolation` turn them into the store's errors, which handlers map to 404 or 409 with `writeError`. Wrap errors with `%w`.
 - Any write that needs more than one statement runs in a transaction (`pgx.BeginFunc`). Bulk inserts use `COPY` (`copyStreets`, `copyHouseNumbers`, `copyGeoObjects`).
 - Schema changes go into a new file in `internal/infrastructure/postgres/migrations/` (`000NN_what.sql`, with `-- +goose Up` and a working `-- +goose Down`); never edit a released one. A migration must be safe on databases holding data: for a new uniqueness rule, fail with a message that names the conflicting rows rather than a terse SQL error.

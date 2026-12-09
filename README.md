@@ -40,7 +40,7 @@ headers, WebSockets, body sizes, rate limiting, mTLS), see
   RabbitMQ.
 - **Service discovery** over RabbitMQ: announces itself and hands the tile
   server an API token automatically.
-- **Web UI** in English and German, and the **OpenAPI** spec with Swagger UI
+- **Web UI** in English, and the **OpenAPI** spec with Swagger UI
   at `/docs`.
 
 ## Dependencies
@@ -133,7 +133,7 @@ make help              # list the targets
 make ui                # build the embedded UI into frontend/dist
 make build             # bin/address, with whatever is in frontend/dist
 make run               # go run ./cmd/address (reads .env)
-make test              # tests with -race -shuffle=on
+make test              # Go tests with -race -shuffle=on, and the UI's vitest tests
 make cover             # coverage profile, report only
 make lint              # golangci-lint v2 (.golangci.yaml, the shared TMD config) and oxlint for the UI
 make fmt               # format Go and UI; make fmt-check fails on unformatted files
@@ -141,8 +141,10 @@ make vuln              # govulncheck
 make check             # lint, vuln and test: what CI runs
 make docker            # build the container image
 make hooks             # enable the git pre-commit hook (once per clone)
-cd frontend && npm ci && npm run dev   # proxies /api, /ui-config, /docs to :8080
+cd frontend && npm ci && npm run dev   # proxies /api, /ui-config, /docs, /health, /ready to :8080
 ```
+
+The UI is described in [`frontend/README.md`](frontend/README.md).
 
 Store and API integration tests need a throwaway PostgreSQL and run only with
 `TEST_DATABASE_URL` set; they wipe that database.
@@ -157,13 +159,13 @@ the staged files:
 | Hygiene | trailing whitespace and conflict markers, missing final newline, files over 1 MiB, YAML syntax (`tools/yamlcheck`) |
 | Secrets | rejects `.env*` (except `.env.example`) and key files. Uses [gitleaks](https://github.com/gitleaks/gitleaks) if installed, otherwise built-in patterns |
 | Go (only when Go files changed) | `go mod tidy -diff`, `golangci-lint fmt --diff`, `golangci-lint run`, `go test -short ./...` |
-| UI (only when `frontend/` changed) | oxlint, and Prettier on the staged UI files |
+| UI (only when `frontend/` changed) | oxlint, Prettier on the staged UI files, `tsc -b` and the vitest tests |
 
 Run the checks without committing via `./.githooks/pre-commit`, and skip them once with `git commit --no-verify`.
 
 ### CI
 
-CI runs the Go tests, golangci-lint, govulncheck, the UI's format check, lint and build, and CodeQL. It also compares
+CI runs the Go tests, golangci-lint, govulncheck, the UI's format check, lint, tests and build, and CodeQL. It also compares
 the shared section of `CLAUDE.md` with the TMD root's copy. The TMD repository is private, so the check reads it with
 the Actions secret `TMD_ROOT_TOKEN`, a fine-grained token that can only read Nils-witt/TMD's contents. Dependabot runs
 get no Actions secrets and skip the comparison.
