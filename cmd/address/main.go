@@ -15,9 +15,9 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"nilswitt.dev/tmd-address/frontend"
-	"nilswitt.dev/tmd-address/internal/api"
-	"nilswitt.dev/tmd-address/internal/api/spa"
 	"nilswitt.dev/tmd-address/internal/config"
+	httpdelivery "nilswitt.dev/tmd-address/internal/delivery/http"
+	"nilswitt.dev/tmd-address/internal/delivery/http/spa"
 	"nilswitt.dev/tmd-address/internal/infrastructure/collectorexec"
 	"nilswitt.dev/tmd-address/internal/infrastructure/postgres"
 	collectors "nilswitt.dev/tmd-address/internal/usecase/collectors"
@@ -135,10 +135,10 @@ func run(cfg *config.Config) error {
 
 	ready := health.NewReadiness(instance, health.Check{Name: "database", Check: pingDatabase(db)})
 
-	handler := api.NewHandler(
-		api.Config{
+	handler := httpdelivery.NewHandler(
+		httpdelivery.Config{
 			OIDC:              oidc,
-			ProxyAuth:         api.ProxyAuthConfig{Header: cfg.ProxyAuth.Header, TrustedProxies: cfg.ProxyAuth.TrustedProxies},
+			ProxyAuth:         httpdelivery.ProxyAuthConfig{Header: cfg.ProxyAuth.Header, TrustedProxies: cfg.ProxyAuth.TrustedProxies},
 			CORSAllowedOrigin: cfg.CORSAllowedOrigin,
 			Suggest:           postgres.NewSuggestStore(db),
 			Transfer:          postgres.NewTransferStore(db),
@@ -211,19 +211,19 @@ func pingDatabase(db *pgxpool.Pool) func(context.Context) error {
 // variables, fails the runs a previous process left running, scans the
 // collectors folder once, and starts the scheduler. A folder that can't be scanned is logged, not
 // fatal: it can be fixed and reloaded from the UI.
-func setUpCollectors(ctx context.Context, settings config.Collectors, cs *postgres.CollectorStore) (api.CollectorConfig, error) {
+func setUpCollectors(ctx context.Context, settings config.Collectors, cs *postgres.CollectorStore) (httpdelivery.CollectorConfig, error) {
 	if !collectorexec.Supported {
 		slog.Warn("collectors are not supported on this OS; their routes are disabled")
-		return api.CollectorConfig{}, nil
+		return httpdelivery.CollectorConfig{}, nil
 	}
 
 	cfg, err := collectorConfig(settings)
 	if err != nil {
-		return api.CollectorConfig{}, err
+		return httpdelivery.CollectorConfig{}, err
 	}
 
 	if n, err := cs.FailInterruptedRuns(ctx); err != nil {
-		return api.CollectorConfig{}, fmt.Errorf("failed to recover collector runs: %w", err)
+		return httpdelivery.CollectorConfig{}, fmt.Errorf("failed to recover collector runs: %w", err)
 	} else if n > 0 {
 		slog.Warn("marked collector runs interrupted by the last shutdown as failed", "runs", n)
 	}
@@ -241,7 +241,7 @@ func setUpCollectors(ctx context.Context, settings config.Collectors, cs *postgr
 	// recovered by FailInterruptedRuns on the next start.
 	go runner.RunSchedules(ctx)
 
-	return api.CollectorConfig{Runner: runner, Store: cs, AdminGroup: settings.AdminGroup}, nil
+	return httpdelivery.CollectorConfig{Runner: runner, Store: cs, AdminGroup: settings.AdminGroup}, nil
 }
 
 // collectorConfig is the runner's configuration. An unset COLLECTORS_DIR
@@ -284,9 +284,9 @@ func oidcVerifier(ctx context.Context, cfg config.OIDC) (*oidcauth.Verifier, err
 }
 
 // uiConfig describes the OIDC client the web UI signs in with.
-func uiConfig(build buildinfo.Info, cfg config.OIDC) api.UIConfig {
-	return api.UIConfig{
-		OIDC: api.UIOIDCConfig{
+func uiConfig(build buildinfo.Info, cfg config.OIDC) httpdelivery.UIConfig {
+	return httpdelivery.UIConfig{
+		OIDC: httpdelivery.UIOIDCConfig{
 			Issuer:   cfg.Issuer,
 			ClientID: cfg.UIClientID(),
 			Scope:    cfg.Scope,

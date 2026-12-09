@@ -10,7 +10,7 @@ const proxiedPaths = ['/api', '/ui-config', '/healthz', '/docs'];
 const targetConfig = { target: backendTarget, changeOrigin: true, ws: true };
 
 export default defineConfig({
-  // The Go server serves the app under /ui/ (see internal/api/ui.go).
+  // The Go server serves the app under /ui/ (see internal/delivery/http/ui.go).
   base: '/ui/',
   plugins: [react()],
   build: {
