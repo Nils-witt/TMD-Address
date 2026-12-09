@@ -11,8 +11,8 @@ export interface AuthState {
   /** The server's public config (OIDC client, version). */
   config: UIConfig;
   /** Set when the session ended on its own (expired and could not be
-   * renewed), so the login page can say why. Cleared by `logout` and
-   * `clearSessionMessage`. */
+   * renewed), so the login page can say why. Cleared by `login` and
+   * `logout`. */
   sessionMessage: string | null;
   /** Sends the browser to the OpenID provider; after signing in the user
    * comes back to `from` (an app path) via the callback route. */
@@ -23,7 +23,6 @@ export interface AuthState {
   /** Ends the session on the user's request (and at the provider, if it
    * supports that). */
   logout: () => Promise<void>;
-  clearSessionMessage: () => void;
   /** Renews the access token with the refresh token. Concurrent calls share
    * one renewal. Resolves false if there is nothing to renew with or the
    * provider refused. Stable across renders. */

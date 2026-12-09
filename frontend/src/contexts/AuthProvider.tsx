@@ -220,8 +220,6 @@ function SessionProvider({
     }
   }, [manager, endSession]);
 
-  const clearSessionMessage = useCallback(() => setSessionMessage(null), []);
-
   // An expired token is still a session if it can be renewed: the first
   // request gets a 401 and renews it.
   const usable = isUsable(user ?? null) || !!user?.refresh_token;
@@ -235,7 +233,6 @@ function SessionProvider({
       login,
       completeLogin,
       logout,
-      clearSessionMessage,
       refreshSession,
       expireSession,
     }),
@@ -248,7 +245,6 @@ function SessionProvider({
       login,
       completeLogin,
       logout,
-      clearSessionMessage,
       refreshSession,
       expireSession,
     ],

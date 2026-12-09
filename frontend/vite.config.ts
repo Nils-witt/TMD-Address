@@ -1,10 +1,13 @@
 import react from '@vitejs/plugin-react';
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 
-// Proxies every backend path to the local Go server during `npm run dev`,
-// so the frontend gets live reload without rebuilding the Go binary.
+// Proxies the server's paths to the local Go server during `npm run dev`, so
+// the UI gets live reload without rebuilding the Go binary. The list follows
+// the routes the server registers (internal/delivery/http, tmd-kit's health
+// and token routes); everything else, /ui/ included, is the dev server's.
 const backendTarget = 'http://localhost:8080';
-const proxiedPaths = ['/api', '/ui-config', '/docs'];
+const proxiedPaths = ['/api', '/ui-config', '/docs', '/health', '/ready'];
 
 // `ws` forwards WebSocket handshakes too (/api/collector-events).
 const targetConfig = { target: backendTarget, changeOrigin: true, ws: true };
@@ -13,6 +16,9 @@ export default defineConfig({
   // The Go server serves the app under /ui/ (see internal/delivery/http/ui.go).
   base: '/ui/',
   plugins: [react()],
+  resolve: {
+    alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
+  },
   build: {
     rolldownOptions: {
       output: {

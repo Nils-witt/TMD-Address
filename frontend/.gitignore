@@ -1,25 +1,13 @@
-# Logs
-logs
-*.log
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-pnpm-debug.log*
-lerna-debug.log*
-
-node_modules
-dist/*
-!dist/.gitkeep
-dist-ssr
+# Vite: local env files and logs
 *.local
+dist-ssr
+*.log
 
-# Editor directories and files
+# Editor files
 .vscode/*
 !.vscode/extensions.json
-.idea
-.DS_Store
-*.suo
-*.ntvs*
-*.njsproj
-*.sln
 *.sw?
+
+# The build; dist/.gitkeep keeps the Go embed compiling before the first one
+dist/*
+!dist/.gitkeep

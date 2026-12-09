@@ -19,7 +19,7 @@ import { formatCoordinates, formatHouseNumber, osmUrl } from '../../lib/format';
 import { ROUTES } from '../../routes';
 import './HouseNumbersListTable.scss';
 
-const ROWS_PER_PAGE_OPTIONS = [25, 50, 100];
+const ROWS_PER_PAGE_OPTIONS = [25, 50, 100] as const;
 
 export interface HouseNumberRow {
   houseNumber: HouseNumber;
@@ -41,7 +41,7 @@ export default function HouseNumbersListTable({
 }) {
   const { t } = useTranslation();
   const [page, setPage] = useState(0);
-  const [rowsPerPage, setRowsPerPage] = useState(ROWS_PER_PAGE_OPTIONS[1]);
+  const [rowsPerPage, setRowsPerPage] = useState<number>(ROWS_PER_PAGE_OPTIONS[1]);
 
   // A narrower filter can leave the current page past the end.
   const lastPage = Math.max(0, Math.ceil(rows.length / rowsPerPage) - 1);

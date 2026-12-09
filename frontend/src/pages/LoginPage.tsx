@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 import { Alert, Box, Button, Container, Paper, Stack, Typography } from '@mui/material';
 import LoginIcon from '@mui/icons-material/Login';
@@ -19,14 +19,9 @@ export default function LoginPage() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (auth.sessionMessage) {
-      setError(auth.sessionMessage);
-      auth.clearSessionMessage();
-    }
-    // Only re-run when the session-expired message actually changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [auth.sessionMessage]);
+  // Why the last session ended stays until the next sign-in attempt, which
+  // clears it.
+  const shownError = error ?? auth.sessionMessage;
 
   if (auth.isAuthenticated) return <Navigate to={from ?? ROUTES.root} replace />;
 
@@ -66,7 +61,7 @@ export default function LoginPage() {
               {submitting ? t('login.signingIn') : t('login.signInWithSso')}
             </Button>
           </Stack>
-          {error && <Alert severity="error">{error}</Alert>}
+          {shownError && <Alert severity="error">{shownError}</Alert>}
         </Paper>
       </Container>
       <Footer />

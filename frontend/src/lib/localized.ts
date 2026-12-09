@@ -4,6 +4,7 @@ import type { LocalizedText } from '../api/types';
 export function localized(text: LocalizedText | undefined, language: string): string {
   if (text === undefined) return '';
   if (typeof text === 'string') return text;
-  const base = language.split('-')[0];
+  // split always gives at least one part.
+  const base = language.split('-')[0]!;
   return text[base] ?? text.en ?? Object.values(text)[0] ?? '';
 }

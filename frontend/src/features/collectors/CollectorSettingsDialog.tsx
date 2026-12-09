@@ -25,6 +25,12 @@ import './CollectorSettingsDialog.scss';
  * for switches. A secret's text is a new value; empty keeps the stored one. */
 type Draft = Record<string, string | boolean>;
 
+/** A field's draft value. initialDraft fills in every field the schema had
+ * when the dialog opened; a field the collector gained since starts empty. */
+function draftValue(draft: Draft, s: CollectorSetting): string | boolean {
+  return draft[s.key] ?? (s.type === 'boolean' ? false : '');
+}
+
 function initialDraft(c: Collector): Draft {
   const draft: Draft = {};
   for (const s of c.settingsSchema) {
@@ -45,7 +51,7 @@ function toInput(
 ): { input: CollectorSettingsInput } | { invalid: string } {
   const input: CollectorSettingsInput = {};
   for (const s of schema) {
-    const value = draft[s.key];
+    const value = draftValue(draft, s);
     if (typeof value === 'boolean') {
       input[s.key] = value;
       continue;
@@ -225,7 +231,7 @@ export default function CollectorSettingsDialog({
           <SettingField
             key={s.key}
             setting={s}
-            value={draft[s.key]}
+            value={draftValue(draft, s)}
             secretSet={collector.secretsSet.includes(s.key)}
             clear={clearSecrets.has(s.key)}
             invalid={invalid === s.key}
