@@ -79,13 +79,15 @@ func TestRunCommand_StartFailure(t *testing.T) {
 func TestRunCommand_KillsProcessGroup(t *testing.T) {
 	t.Parallel()
 
+	// The timeout leaves the shell time to write the pid file even when the
+	// machine is busy with the other parallel tests.
 	tests := []struct {
 		name    string
 		body    string
 		timeout time.Duration
 		wantErr bool
 	}{
-		{name: "on timeout", body: "sleep 60 & echo $! > \"$PIDFILE\"; sleep 60", timeout: 300 * time.Millisecond, wantErr: true},
+		{name: "on timeout", body: "sleep 60 & echo $! > \"$PIDFILE\"; sleep 60", timeout: 2 * time.Second, wantErr: true},
 		{name: "after exit", body: "sleep 60 >/dev/null 2>&1 & echo $! > \"$PIDFILE\"", timeout: time.Minute},
 	}
 
