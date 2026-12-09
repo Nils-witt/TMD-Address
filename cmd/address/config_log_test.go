@@ -84,14 +84,14 @@ func TestFormatConfigEntry(t *testing.T) {
 		value string
 		want  string
 	}{
-		{name: "set", entry: configEntry{key: "LISTEN_ADDR", def: ":8080"}, value: ":9090", want: `LISTEN_ADDR=":9090"`},
-		{name: "default", entry: configEntry{key: "LISTEN_ADDR", def: ":8080"}, want: "LISTEN_ADDR unset (default: :8080)"},
+		{name: "set", entry: configEntry{key: "HTTP_ADDR", def: ":8080"}, value: ":9090", want: `HTTP_ADDR=":9090"`},
+		{name: "default", entry: configEntry{key: "HTTP_ADDR", def: ":8080"}, want: "HTTP_ADDR unset (default: :8080)"},
 		{name: "unset without default", entry: configEntry{key: "OIDC_AUDIENCE"}, want: "OIDC_AUDIENCE unset"},
 		{
 			name:  "secret",
-			entry: configEntry{key: "POSTGRES_PASSWORD", mask: maskSecret},
+			entry: configEntry{key: "SERVICE_DISCOVERY_SECRET", mask: maskSecret},
 			value: testPassword,
-			want:  `POSTGRES_PASSWORD="*****tpw42"`,
+			want:  `SERVICE_DISCOVERY_SECRET="*****tpw42"`,
 		},
 	}
 

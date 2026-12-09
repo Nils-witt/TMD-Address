@@ -29,7 +29,6 @@ type configEntry struct {
 // configMasks hide the secrets among the variables.
 var configMasks = map[string]func(string) string{
 	"DATABASE_URL":             maskDSN,
-	"POSTGRES_PASSWORD":        maskSecret,
 	"AMQP_URL":                 maskDSN,
 	"SERVICE_DISCOVERY_SECRET": maskSecret,
 }
@@ -37,8 +36,7 @@ var configMasks = map[string]func(string) string{
 // configFallbacks describe what an unset variable without a fixed default
 // stands for.
 var configFallbacks = map[string]string{
-	"DATABASE_URL":             "built from POSTGRES_*",
-	"OIDC_CLIENT_ID":           "OIDC_AUDIENCE",
+	"OIDC_AUDIENCE":            "OIDC_CLIENT_ID",
 	"OIDC_LOGOUT_AUDIENCE":     "OIDC_CLIENT_ID",
 	"AMQP_URL":                 "back-channel logouts not shared",
 	"SERVICE_DISCOVERY_SECRET": "service discovery off",

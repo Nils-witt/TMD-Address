@@ -3,15 +3,16 @@ services:
     image: postgres:16
     restart: unless-stopped
     environment:
-      POSTGRES_USER: ${POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      POSTGRES_DB: ${POSTGRES_DB}
+      # Local development only: .env.example's DATABASE_URL matches these.
+      POSTGRES_USER: address_serv
+      POSTGRES_PASSWORD: address_serv
+      POSTGRES_DB: address_serv
     ports:
-      - "${POSTGRES_PORT}:5432"
+      - "5438:5432"
     volumes:
       - ./data/postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER}"]
+      test: ["CMD-SHELL", "pg_isready -U address_serv"]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -20,18 +21,16 @@ services:
     build: .
     restart: unless-stopped
     environment:
-      POSTGRES_HOST: postgres
-      POSTGRES_PORT: "5432"
-      POSTGRES_USER: ${POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      POSTGRES_DB: ${POSTGRES_DB}
-      LISTEN_ADDR: ${LISTEN_ADDR}
-      OIDC_ISSUER_URL: ${OIDC_ISSUER_URL}
-      OIDC_AUDIENCE: ${OIDC_AUDIENCE}
-      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
-      OIDC_SCOPE: ${OIDC_SCOPE:-}
+      DATABASE_URL: postgres://address_serv:address_serv@postgres:5432/address_serv?sslmode=disable
+      HTTP_ADDR: ":8080"
+      OIDC_ISSUER: ${OIDC_ISSUER}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID}
+      OIDC_AUDIENCE: ${OIDC_AUDIENCE:-}
+      OIDC_SCOPES: ${OIDC_SCOPES:-openid profile email}
+      OIDC_GROUPS_CLAIM: ${OIDC_GROUPS_CLAIM:-groups}
+      OIDC_TRUSTED_ISSUERS: ${OIDC_TRUSTED_ISSUERS:-}
       # Read-only access for other apps' tokens and an mTLS proxy's clients.
-      OIDC_READONLY_ISSUER_URLS: ${OIDC_READONLY_ISSUER_URLS:-}
+      OIDC_READONLY_ISSUERS: ${OIDC_READONLY_ISSUERS:-}
       # Back-channel logout, shared with the other services over RabbitMQ.
       OIDC_LOGOUT_AUDIENCE: ${OIDC_LOGOUT_AUDIENCE:-}
       OIDC_LOGOUT_RETENTION: ${OIDC_LOGOUT_RETENTION:-24h}
@@ -43,11 +42,11 @@ services:
       SERVICE_URL: ${SERVICE_URL:-}
       SERVICE_TOKEN_CLIENTS: ${SERVICE_TOKEN_CLIENTS:-tiles}
       SERVICE_TOKEN_TTL: ${SERVICE_TOKEN_TTL:-168h}
-      CORS_ALLOWED_ORIGIN: ${CORS_ALLOWED_ORIGIN:-*}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-*}
       PROXY_AUTH_HEADER: ${PROXY_AUTH_HEADER:-}
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
+      ADMIN_GROUP: ${ADMIN_GROUP:-}
       # The binary is /address, so its collectors folder is /collectors.
-      COLLECTOR_ADMIN_GROUP: ${COLLECTOR_ADMIN_GROUP:-}
       COLLECTOR_TIMEOUT: ${COLLECTOR_TIMEOUT:-10m}
       COLLECTOR_GEO_MAX_DISTANCE_M: ${COLLECTOR_GEO_MAX_DISTANCE_M:-100}
       COLLECTOR_RUN_HISTORY: ${COLLECTOR_RUN_HISTORY:-50}

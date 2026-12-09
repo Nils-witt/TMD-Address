@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -39,7 +40,7 @@ const tokenService = "address"
 func main() {
 	if len(os.Args) > 1 {
 		if os.Args[1] == health.CommandName {
-			os.Exit(health.Command(os.Stderr, "LISTEN_ADDR", ":8080"))
+			os.Exit(health.Command(os.Stderr, "HTTP_ADDR", ":8080"))
 		}
 
 		// Configuration comes only from the environment; ignoring an argument
@@ -68,15 +69,15 @@ func fatal(msg string, err error) {
 // warnAboutConfig logs the settings that are valid but probably not meant.
 func warnAboutConfig(cfg *config.Config) {
 	if len(cfg.Obsolete) > 0 {
-		slog.Warn("ignoring environment variables that are no longer read", "obsolete", cfg.Obsolete)
+		slog.Warn("ignoring environment variables of earlier versions, set the new names instead", "obsolete", cfg.Obsolete)
 	}
 
 	if cfg.Discovery.Secret != "" && cfg.Logout.AMQPURL == "" {
 		slog.Warn("SERVICE_DISCOVERY_SECRET is set but AMQP_URL is not; service discovery is off")
 	}
 
-	if cfg.Collectors.AdminGroup == "" {
-		slog.Warn("COLLECTOR_ADMIN_GROUP is unset; nobody can manage collectors")
+	if cfg.AdminGroup == "" {
+		slog.Warn("ADMIN_GROUP is unset; nobody can manage collectors or service account tokens")
 	}
 
 	if cfg.ProxyAuth.Header != "" {
@@ -100,7 +101,7 @@ func run(cfg *config.Config) error {
 		return err
 	}
 
-	db, err := postgres.Open(ctx, cfg.Database.DSN())
+	db, err := postgres.Open(ctx, cfg.Database.URL)
 	if err != nil {
 		return fmt.Errorf("failed to connect to database: %w", err)
 	}
@@ -115,7 +116,7 @@ func run(cfg *config.Config) error {
 		return fmt.Errorf("failed to load web UI: %w", err)
 	}
 
-	collectors, err := setUpCollectors(ctx, cfg.Collectors, postgres.NewCollectorStore(db))
+	collectors, err := setUpCollectors(ctx, cfg.Collectors, cfg.AdminGroup, postgres.NewCollectorStore(db))
 	if err != nil {
 		return err
 	}
@@ -137,20 +138,20 @@ func run(cfg *config.Config) error {
 
 	handler := httpdelivery.NewHandler(
 		httpdelivery.Config{
-			OIDC:              oidc,
-			ProxyAuth:         httpdelivery.ProxyAuthConfig{Header: cfg.ProxyAuth.Header, TrustedProxies: cfg.ProxyAuth.TrustedProxies},
-			CORSAllowedOrigin: cfg.CORSAllowedOrigin,
-			Suggest:           postgres.NewSuggestStore(db),
-			Transfer:          postgres.NewTransferStore(db),
-			UI:                ui,
-			UIConfig:          uiConfig(build, cfg.OIDC),
-			Collectors:        collectors,
-			AdminGroup:        cfg.Collectors.AdminGroup,
-			Build:             build,
-			Ready:             ready,
-			Status:            health.NewStatus(build, instance),
-			Logouts:           logouts,
-			Revocations:       logouts,
+			OIDC:               oidc,
+			ProxyAuth:          httpdelivery.ProxyAuthConfig{Header: cfg.ProxyAuth.Header, TrustedProxies: cfg.ProxyAuth.TrustedProxies},
+			CORSAllowedOrigins: cfg.CORSAllowedOrigins,
+			Suggest:            postgres.NewSuggestStore(db),
+			Transfer:           postgres.NewTransferStore(db),
+			UI:                 ui,
+			UIConfig:           uiConfig(build, cfg.OIDC),
+			Collectors:         collectors,
+			AdminGroup:         cfg.AdminGroup,
+			Build:              build,
+			Ready:              ready,
+			Status:             health.NewStatus(build, instance),
+			Logouts:            logouts,
+			Revocations:        logouts,
 		},
 		postgres.NewStreetStore(db),
 		postgres.NewHouseNumberStore(db),
@@ -160,7 +161,7 @@ func run(cfg *config.Config) error {
 	)
 
 	server := &http.Server{
-		Addr:              cfg.ListenAddr,
+		Addr:              cfg.HTTPAddr,
 		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
@@ -208,10 +209,11 @@ func pingDatabase(db *pgxpool.Pool) func(context.Context) error {
 }
 
 // setUpCollectors configures the collector runner from the COLLECTOR*
-// variables, fails the runs a previous process left running, scans the
-// collectors folder once, and starts the scheduler. A folder that can't be scanned is logged, not
-// fatal: it can be fixed and reloaded from the UI.
-func setUpCollectors(ctx context.Context, settings config.Collectors, cs *postgres.CollectorStore) (httpdelivery.CollectorConfig, error) {
+// variables and ADMIN_GROUP, fails the runs a previous process left
+// running, scans the collectors folder once, and starts the scheduler. A
+// folder that can't be scanned is logged, not fatal: it can be fixed and
+// reloaded from the UI.
+func setUpCollectors(ctx context.Context, settings config.Collectors, adminGroup string, cs *postgres.CollectorStore) (httpdelivery.CollectorConfig, error) {
 	if !collectorexec.Supported {
 		slog.Warn("collectors are not supported on this OS; their routes are disabled")
 		return httpdelivery.CollectorConfig{}, nil
@@ -241,7 +243,7 @@ func setUpCollectors(ctx context.Context, settings config.Collectors, cs *postgr
 	// recovered by FailInterruptedRuns on the next start.
 	go runner.RunSchedules(ctx)
 
-	return httpdelivery.CollectorConfig{Runner: runner, Store: cs, AdminGroup: settings.AdminGroup}, nil
+	return httpdelivery.CollectorConfig{Runner: runner, Store: cs, AdminGroup: adminGroup}, nil
 }
 
 // collectorConfig is the runner's configuration. An unset COLLECTORS_DIR
@@ -266,13 +268,11 @@ func collectorConfig(c config.Collectors) (collectors.Config, error) {
 	return cfg, nil
 }
 
-// oidcVerifierTimeout bounds the discovery of every issuer at startup.
-const oidcVerifierTimeout = 15 * time.Second
-
 // oidcVerifier returns a verifier for the tokens of the OpenID Connect
-// provider at OIDC_ISSUER_URL, and of OIDC_READONLY_ISSUER_URLS.
+// provider at OIDC_ISSUER, of OIDC_TRUSTED_ISSUERS and of
+// OIDC_READONLY_ISSUERS.
 func oidcVerifier(ctx context.Context, cfg config.OIDC) (*oidcauth.Verifier, error) {
-	ctx, cancel := context.WithTimeout(ctx, oidcVerifierTimeout)
+	ctx, cancel := context.WithTimeout(ctx, cfg.DiscoveryTimeout)
 	defer cancel()
 
 	verifier, err := oidcauth.New(ctx, cfg.Options())
@@ -288,8 +288,8 @@ func uiConfig(build buildinfo.Info, cfg config.OIDC) httpdelivery.UIConfig {
 	return httpdelivery.UIConfig{
 		OIDC: httpdelivery.UIOIDCConfig{
 			Issuer:   cfg.Issuer,
-			ClientID: cfg.UIClientID(),
-			Scope:    cfg.Scope,
+			ClientID: cfg.ClientID,
+			Scope:    strings.Join(cfg.Scopes, " "),
 		},
 		Version: build.Version,
 		Commit:  build.Commit,

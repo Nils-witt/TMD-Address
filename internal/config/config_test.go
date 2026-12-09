@@ -18,20 +18,23 @@ var testSecret = strings.Repeat("s", 32)
 const (
 	keyDiscoverySecret = "SERVICE_DISCOVERY_SECRET"
 	keyServiceURL      = "SERVICE_URL"
-	keyReadOnly        = "OIDC_READONLY_ISSUER_URLS"
+	keyReadOnly        = "OIDC_READONLY_ISSUERS"
 	keyTrustedProxies  = "TRUSTED_PROXIES"
 	keyClientID        = "OIDC_CLIENT_ID"
 	testIssuer         = "https://idp.example.com/application/o/address/"
 	spaIssuer          = "https://idp.example.com/application/o/spa/"
 	testAudience       = "address-serv"
 	testUIClient       = "address-ui"
+	envAudience        = "OIDC_AUDIENCE"
 )
 
 // minimal is the smallest environment the server starts with.
 func minimal() map[string]string {
 	return map[string]string{
-		"OIDC_ISSUER_URL": testIssuer,
-		"OIDC_AUDIENCE":   testAudience,
+		"OIDC_ISSUER":    testIssuer,
+		"OIDC_CLIENT_ID": testUIClient,
+		envAudience:      testAudience,
+		"DATABASE_URL":   "postgres://app@db/app",
 	}
 }
 
@@ -61,12 +64,13 @@ func TestLoadDefaults(t *testing.T) {
 		name      string
 		got, want any
 	}{
-		{"ListenAddr", c.ListenAddr, ":8080"},
-		{"CORSAllowedOrigin", c.CORSAllowedOrigin, "*"},
+		{"HTTPAddr", c.HTTPAddr, ":8080"},
+		{"CORSAllowedOrigins", c.CORSAllowedOrigins, "*"},
+		{"AdminGroup", c.AdminGroup, ""},
 		{"Log", c.Log, logging.Config{Level: slog.LevelInfo, Format: logging.FormatJSON}},
-		{"DSN", c.Database.DSN(), "postgres://address_serv:address_serv@localhost:5432/address_serv?sslmode=disable"},
-		{"Scope", c.OIDC.Scope, "openid profile email"},
-		{"UIClientID", c.OIDC.UIClientID(), testAudience},
+		{"Database.URL", c.Database.URL, "postgres://app@db/app"},
+		{"GroupsClaim", c.OIDC.GroupsClaim, "groups"},
+		{"DiscoveryTimeout", c.OIDC.DiscoveryTimeout, 15 * time.Second},
 		{"Logout.Queue", c.Logout.Queue, "oidc.logout.address"},
 		{"Logout.Retention", c.Logout.Retention, 24 * time.Hour},
 		{"TokenTTL", c.Discovery.TokenTTL, 168 * time.Hour},
@@ -86,6 +90,10 @@ func TestLoadDefaults(t *testing.T) {
 		t.Errorf("TokenClients = %q, want [tiles]", c.Discovery.TokenClients)
 	}
 
+	if !slices.Equal(c.OIDC.Scopes, []string{"openid", "profile", "email"}) {
+		t.Errorf("Scopes = %q, want openid profile email", c.OIDC.Scopes)
+	}
+
 	if len(c.Obsolete) != 0 {
 		t.Errorf("Obsolete = %q, want none", c.Obsolete)
 	}
@@ -100,9 +108,16 @@ func TestLoadRejects(t *testing.T) {
 		// want is part of the error, naming the variable at fault.
 		want string
 	}{
-		{"no issuer", without("OIDC_ISSUER_URL"), "OIDC_ISSUER_URL"},
-		{"no audience", without("OIDC_AUDIENCE"), "OIDC_AUDIENCE"},
-		{"bare port", with(map[string]string{"LISTEN_ADDR": "8080"}), "LISTEN_ADDR"},
+		{"no issuer", without("OIDC_ISSUER"), "OIDC_ISSUER"},
+		{"no client", without(keyClientID), keyClientID},
+		{"no database", without("DATABASE_URL"), "DATABASE_URL"},
+		{"renamed required variable", with(map[string]string{"OIDC_ISSUER": "", "OIDC_ISSUER_URL": testIssuer}), "OIDC_ISSUER_URL (renamed OIDC_ISSUER)"},
+		{"database parts", with(map[string]string{"DATABASE_URL": "", "POSTGRES_HOST": "db"}), "POSTGRES_HOST (set DATABASE_URL instead)"},
+		{"two audiences", with(map[string]string{envAudience: "a,b"}), envAudience},
+		{"no scopes", with(map[string]string{"OIDC_SCOPES": " "}), "OIDC_SCOPES"},
+		{"zero discovery timeout", with(map[string]string{"OIDC_DISCOVERY_TIMEOUT": "0s"}), "OIDC_DISCOVERY_TIMEOUT"},
+		{"trusted issuer read-only too", with(map[string]string{"OIDC_TRUSTED_ISSUERS": spaIssuer, keyReadOnly: spaIssuer}), keyReadOnly},
+		{"bare port", with(map[string]string{"HTTP_ADDR": "8080"}), "HTTP_ADDR"},
 		{"bad log level", with(map[string]string{"LOG_LEVEL": "loud"}), `"Level"`},
 		{"bad log format", with(map[string]string{"LOG_FORMAT": "xml"}), "Format"},
 		{"read-only issuer is the issuer", with(map[string]string{keyReadOnly: testIssuer}), keyReadOnly},
@@ -144,29 +159,34 @@ func TestOIDCOptions(t *testing.T) {
 	tests := []struct {
 		name         string
 		environ      map[string]string
+		wantAudience string
 		wantClientID string
-		wantUI       string
 		wantReaders  []string
+		wantTrusted  []string
 	}{
-		{name: "everything is the audience", wantClientID: testAudience, wantUI: testAudience},
+		{name: "defaults", wantAudience: testAudience, wantClientID: testUIClient},
 		{
-			name:         "logout tokens go to the UI's client",
-			environ:      map[string]string{keyClientID: testUIClient},
+			name:         "the audience defaults to the client",
+			environ:      map[string]string{envAudience: ""},
+			wantAudience: testUIClient,
 			wantClientID: testUIClient,
-			wantUI:       testUIClient,
 		},
 		{
 			name:         "OIDC_LOGOUT_AUDIENCE wins",
-			environ:      map[string]string{keyClientID: testUIClient, "OIDC_LOGOUT_AUDIENCE": "other"},
+			environ:      map[string]string{"OIDC_LOGOUT_AUDIENCE": "other"},
+			wantAudience: testAudience,
 			wantClientID: "other",
-			wantUI:       testUIClient,
 		},
 		{
-			name:         "read-only issuers, comma or space separated",
-			environ:      map[string]string{keyReadOnly: spaIssuer + ", https://b.example/ https://c.example/"},
-			wantClientID: testAudience,
-			wantUI:       testAudience,
-			wantReaders:  []string{spaIssuer, "https://b.example/", "https://c.example/"},
+			name: "issuer lists, comma-separated and trimmed",
+			environ: map[string]string{
+				keyReadOnly:            spaIssuer + ", https://b.example/,",
+				"OIDC_TRUSTED_ISSUERS": testIssuer + ", https://c.example/",
+			},
+			wantAudience: testAudience,
+			wantClientID: testUIClient,
+			wantReaders:  []string{spaIssuer, "https://b.example/"},
+			wantTrusted:  []string{"https://c.example/"},
 		},
 	}
 
@@ -180,20 +200,20 @@ func TestOIDCOptions(t *testing.T) {
 			}
 
 			opts := c.OIDC.Options()
-			if opts.Issuer != testIssuer || opts.Audience != testAudience {
-				t.Errorf("issuer %q, audience %q", opts.Issuer, opts.Audience)
+			if opts.Issuer != testIssuer || opts.Audience != tt.wantAudience {
+				t.Errorf("issuer %q, audience %q, want audience %q", opts.Issuer, opts.Audience, tt.wantAudience)
 			}
 
 			if opts.ClientID != tt.wantClientID {
 				t.Errorf("ClientID = %q, want %q", opts.ClientID, tt.wantClientID)
 			}
 
-			if got := c.OIDC.UIClientID(); got != tt.wantUI {
-				t.Errorf("UIClientID = %q, want %q", got, tt.wantUI)
-			}
-
 			if !slices.Equal(opts.ReadOnlyIssuers, tt.wantReaders) {
 				t.Errorf("ReadOnlyIssuers = %q, want %q", opts.ReadOnlyIssuers, tt.wantReaders)
+			}
+
+			if !slices.Equal(opts.TrustedIssuers, tt.wantTrusted) {
+				t.Errorf("TrustedIssuers = %q, want %q", opts.TrustedIssuers, tt.wantTrusted)
 			}
 		})
 	}
@@ -203,7 +223,6 @@ func TestLoadParses(t *testing.T) {
 	t.Parallel()
 
 	c, err := load(with(map[string]string{ //nolint:gosec // G101: made-up test settings, not credentials.
-		"DATABASE_URL":          "postgres://app@db/app",
 		"LOG_LEVEL":             "debug",
 		"LOG_FORMAT":            "text",
 		keyTrustedProxies:       "10.0.0.5, 192.168.1.0/16 ::ffff:10.0.0.6",
@@ -212,13 +231,15 @@ func TestLoadParses(t *testing.T) {
 		keyServiceURL:           "http://address:8080",
 		"SERVICE_TOKEN_CLIENTS": "tiles, units,",
 		"OIDC_JWKS_URL":         "https://idp.example.com/jwks",
+		"LISTEN_ADDR":           ":9000",
+		"OIDC_SCOPES":           "openid  offline_access",
 	}))
 	if err != nil {
 		t.Fatalf("load: %v", err)
 	}
 
-	if got := c.Database.DSN(); got != "postgres://app@db/app" {
-		t.Errorf("DSN = %q, DATABASE_URL should win", got)
+	if !slices.Equal(c.OIDC.Scopes, []string{"openid", "offline_access"}) {
+		t.Errorf("Scopes = %q", c.OIDC.Scopes)
 	}
 
 	if c.Log != (logging.Config{Level: slog.LevelDebug, Format: logging.FormatText}) {
@@ -242,17 +263,11 @@ func TestLoadParses(t *testing.T) {
 		t.Errorf("TokenClients = %q", c.Discovery.TokenClients)
 	}
 
-	if len(c.Obsolete) != 1 || !strings.HasPrefix(c.Obsolete[0], "OIDC_JWKS_URL ") {
-		t.Errorf("Obsolete = %q, want OIDC_JWKS_URL", c.Obsolete)
+	if want := []string{"LISTEN_ADDR (renamed HTTP_ADDR)", "OIDC_JWKS_URL (the key set is always found via OpenID discovery)"}; !slices.Equal(c.Obsolete, want) {
+		t.Errorf("Obsolete = %q, want %q", c.Obsolete, want)
 	}
-}
 
-func TestDSNEscapes(t *testing.T) {
-	t.Parallel()
-
-	d := Database{Host: "db", Port: "5432", User: "app", Password: "p@ss/word", Name: "app", SSLMode: "require"}
-	//nolint:gosec // G101: a made-up test password.
-	if got, want := d.DSN(), "postgres://app:p%40ss%2Fword@db:5432/app?sslmode=require"; got != want {
-		t.Errorf("DSN = %q, want %q", got, want)
+	if c.HTTPAddr != ":8080" {
+		t.Errorf("HTTPAddr = %q, LISTEN_ADDR must not be read", c.HTTPAddr)
 	}
 }

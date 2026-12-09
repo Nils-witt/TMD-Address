@@ -19,7 +19,7 @@ func TestVersionBypassesAuth(t *testing.T) {
 		BuildTime: "2026-11-02T08:30:00Z", GoVersion: "go1.27.3",
 	}
 	// A nil verifier is never reached: the route bypasses auth.
-	handler := NewHandler(Config{Build: build, CORSAllowedOrigin: "*"}, nil, nil, nil, nil, nil)
+	handler := NewHandler(Config{Build: build, CORSAllowedOrigins: "*"}, nil, nil, nil, nil, nil)
 
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/version", nil))

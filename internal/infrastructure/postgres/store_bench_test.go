@@ -18,11 +18,11 @@ import (
 
 // The benchmarks and store tests run against a real PostgreSQL database,
 // seeded with roughly the size of the Bonn import (5,000 streets, 75,000 house
-// numbers). They are skipped unless ADDRESS_SERV_TEST_DSN is set. They migrate
+// numbers). They are skipped unless TEST_DATABASE_URL is set. They migrate
 // the database and write to and delete from its tables, so never point it at
 // one holding data you want to keep:
 //
-//	ADDRESS_SERV_TEST_DSN=postgres://bench:bench@localhost:55432/bench \
+//	TEST_DATABASE_URL=postgres://bench:bench@localhost:55432/bench \
 //	  go test -run '^$' -bench . -benchmem ./internal/infrastructure/postgres
 const (
 	benchStreets             = 5000
@@ -41,9 +41,9 @@ var (
 func openBenchDB(tb testing.TB) *pgxpool.Pool {
 	tb.Helper()
 
-	dsn := os.Getenv("ADDRESS_SERV_TEST_DSN")
+	dsn := os.Getenv("TEST_DATABASE_URL")
 	if dsn == "" {
-		tb.Skip("ADDRESS_SERV_TEST_DSN not set")
+		tb.Skip("TEST_DATABASE_URL not set")
 	}
 
 	benchOnce.Do(func() { benchDB, errBenchSeed = seedBenchDB(dsn) })

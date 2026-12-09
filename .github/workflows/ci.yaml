@@ -30,7 +30,7 @@ jobs:
       - run: go mod verify
       - run: go mod tidy -diff
       - run: go build ./...
-      # The DB tests skip without ADDRESS_SERV_TEST_DSN.
+      # The DB tests skip without TEST_DATABASE_URL.
       - run: go test -race -shuffle=on ./...
 
   lint:

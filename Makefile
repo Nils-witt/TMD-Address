@@ -43,7 +43,7 @@ run: frontend/dist ## Run the server locally (reads .env)
 ui: frontend/node_modules ## Build the embedded UI into frontend/dist
 	npm --prefix frontend run build
 
-test: frontend/dist ## Run the tests (DB tests skip without ADDRESS_SERV_TEST_DSN)
+test: frontend/dist ## Run the tests (DB tests skip without TEST_DATABASE_URL)
 	go test -race -shuffle=on ./...
 
 cover: frontend/dist ## Write a coverage profile to coverage.out and print the total

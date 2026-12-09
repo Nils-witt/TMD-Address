@@ -31,7 +31,7 @@ headers, WebSockets, body sizes, rate limiting, mTLS), see
 - **Export and import** of streets with their house numbers and geo objects as
   one JSON document keyed by natural keys, to move data between instances.
 - **Authentication**: OIDC access tokens for writes, read-only access for the
-  tokens of other applications (`OIDC_READONLY_ISSUER_URLS`) and for clients
+  tokens of other applications (`OIDC_READONLY_ISSUERS`) and for clients
   an mTLS proxy names (`PROXY_AUTH_HEADER`), and static API tokens
   (`tmd_address_api_…`, tmd-kit's, the same as in the other TMD services) for
   scripts and service accounts. The tokens of a user the API's directory sync
@@ -59,8 +59,8 @@ tile server (with a service token from service discovery, or
 ## Quick start
 
 ```sh
-docker compose up -d postgres        # local PostgreSQL on POSTGRES_PORT
-cp .env.example .env                 # then set OIDC_ISSUER_URL and OIDC_AUDIENCE
+docker compose up -d postgres        # local PostgreSQL on port 5438
+cp .env.example .env                 # then set OIDC_ISSUER and OIDC_CLIENT_ID
 go run ./cmd/address
 ```
 
@@ -75,8 +75,7 @@ collectors mounted at `/collectors` must be static binaries. Its
 The probes need no token: `GET /health` (liveness), `GET /ready` (the
 database answers; 503 while shutting down) and `GET /api/status` (build and
 instance). On SIGTERM the server answers not ready and lets requests in
-flight finish. `GET /healthz` still works but needs a token and will be
-removed.
+flight finish.
 
 ## Configuration
 
@@ -91,22 +90,20 @@ server takes no command-line arguments other than `healthcheck`.
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `LISTEN_ADDR` | `:8080` | Listen address |
-| `DATABASE_URL` | built from `POSTGRES_*` | PostgreSQL connection string |
-| `POSTGRES_HOST` | `localhost` | Database host when `DATABASE_URL` is unset |
-| `POSTGRES_PORT` | `5432` | Database port when `DATABASE_URL` is unset |
-| `POSTGRES_USER` | `address_serv` | Database user when `DATABASE_URL` is unset |
-| `POSTGRES_PASSWORD` | `address_serv` | Database password when `DATABASE_URL` is unset |
-| `POSTGRES_DB` | `address_serv` | Database name when `DATABASE_URL` is unset |
-| `POSTGRES_SSLMODE` | `disable` | `sslmode` when `DATABASE_URL` is unset |
-| `OIDC_ISSUER_URL` | required | Issuer whose access tokens may write |
-| `OIDC_AUDIENCE` | required | `aud` those tokens must carry |
-| `OIDC_CLIENT_ID` | same as `OIDC_AUDIENCE` | Public client the UI signs in with (redirect URIs `<base URL>/ui/callback`, post-logout `<base URL>/ui/login`) |
-| `OIDC_SCOPE` | `openid profile email` | Scopes the UI requests |
-| `OIDC_READONLY_ISSUER_URLS` | empty | Further issuers whose tokens (any audience) may only look addresses up, comma or space separated |
+| `HTTP_ADDR` | `:8080` | Listen address, `host:port` |
+| `ADMIN_GROUP` | empty (nobody) | Group (in `OIDC_GROUPS_CLAIM`) whose members are admins: they manage collectors and the API tokens of service accounts |
+| `DATABASE_URL` | required | PostgreSQL connection string |
+| `OIDC_ISSUER` | required | Issuer whose access tokens have full access; the UI signs in there |
+| `OIDC_CLIENT_ID` | required | Public client the UI signs in with (redirect URIs `<base URL>/ui/callback`, post-logout `<base URL>/ui/login`) |
+| `OIDC_AUDIENCE` | same as `OIDC_CLIENT_ID` | The one `aud` full-access tokens must carry |
+| `OIDC_SCOPES` | `openid profile email` | Scopes the UI requests, the full list, space-separated |
+| `OIDC_GROUPS_CLAIM` | `groups` | Claim holding the user's groups, for `ADMIN_GROUP` |
+| `OIDC_TRUSTED_ISSUERS` | empty | Further issuers whose tokens (for `OIDC_AUDIENCE`) have full access, comma-separated |
+| `OIDC_READONLY_ISSUERS` | empty | Further issuers whose tokens (any audience) may only look addresses up, comma-separated |
+| `OIDC_DISCOVERY_TIMEOUT` | `15s` | Bound on discovering every issuer at startup |
 | `OIDC_LOGOUT_AUDIENCE` | same as `OIDC_CLIENT_ID` | `aud` of the provider's logout tokens (back-channel logout URL `<base URL>/auth/backchannel-logout`) |
 | `OIDC_LOGOUT_RETENTION` | `24h` | How long a logout is remembered; longer than access tokens live |
-| `CORS_ALLOWED_ORIGIN` | `*` | Browser origins allowed to call the API; list them for credentialed (client certificate) requests |
+| `CORS_ALLOWED_ORIGINS` | `*` | Browser origins allowed to call the API, comma-separated; list them for credentialed (client certificate) requests |
 | `PROXY_AUTH_HEADER` | empty (off) | Header in which an mTLS proxy names a verified client; such requests are read-only. Requires `TRUSTED_PROXIES` |
 | `TRUSTED_PROXIES` | empty | IPs/CIDRs of proxies whose `PROXY_AUTH_HEADER` is accepted |
 | `AMQP_URL` | empty (off) | RabbitMQ for shared logouts, service discovery and revoking the tokens of disabled users |
@@ -118,7 +115,6 @@ server takes no command-line arguments other than `healthcheck`.
 | `SERVICE_TOKEN_TTL` | `168h` | Lifetime of those tokens |
 | `SERVICE_ANNOUNCE_INTERVAL` | `1m` | How often tmd-address announces itself |
 | `COLLECTORS_DIR` | a `collectors` folder next to the binary (`/collectors` in the image) | Folder of the collector executables |
-| `COLLECTOR_ADMIN_GROUP` | empty (nobody) | `groups` claim value whose members manage collectors and the API tokens of service accounts |
 | `COLLECTOR_TIMEOUT` | `10m` | A collector run is killed after this long |
 | `COLLECTOR_GEO_MAX_DISTANCE_M` | `100` | Geo objects without an address are attached to the nearest house number within this distance; `0` disables |
 | `COLLECTOR_RUN_HISTORY` | `50` | Runs kept per collector |
@@ -127,7 +123,7 @@ server takes no command-line arguments other than `healthcheck`.
 | `LOG_FORMAT` | `json` | `json` or `text` |
 
 The settings a reverse proxy has to match (`TRUSTED_PROXIES`,
-`PROXY_AUTH_HEADER`, `CORS_ALLOWED_ORIGIN`) are explained in
+`PROXY_AUTH_HEADER`, `CORS_ALLOWED_ORIGINS`) are explained in
 [docs/REVERSE-PROXY.md](docs/REVERSE-PROXY.md).
 
 ## Development
@@ -145,11 +141,11 @@ make vuln              # govulncheck
 make check             # lint, vuln and test: what CI runs
 make docker            # build the container image
 make hooks             # enable the git pre-commit hook (once per clone)
-cd frontend && npm ci && npm run dev   # proxies /api, /ui-config, /healthz, /docs to :8080
+cd frontend && npm ci && npm run dev   # proxies /api, /ui-config, /docs to :8080
 ```
 
 Store and API integration tests need a throwaway PostgreSQL and run only with
-`ADDRESS_SERV_TEST_DSN` set; they wipe that database.
+`TEST_DATABASE_URL` set; they wipe that database.
 
 ### Pre-commit hook
 
@@ -182,7 +178,26 @@ duplicate house numbers, street external IDs or geo object names and listed them
 The API tokens move to tmd-kit's format (`tmd_address_api_…`): the upgrade drops the `asv_` tokens, which stop working.
 Users issue new ones in the UI. A service that holds one in its configuration (the tile server's `ADDRESS_TOKEN`)
 needs a new one too, from a user or as a service account's token (`POST /api/service-accounts/<name>/tokens`, for
-members of `COLLECTOR_ADMIN_GROUP`). Tokens handed out by service discovery are renewed on their own.
+members of `ADMIN_GROUP`). Tokens handed out by service discovery are renewed on their own.
+
+The environment variables take the names every TMD service shares. The old ones are no longer read; the server warns
+about any that are still set, and names them when a required variable is missing:
+
+| Old | New |
+| --- | --- |
+| `LISTEN_ADDR` | `HTTP_ADDR` |
+| `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `POSTGRES_SSLMODE` | `DATABASE_URL` only, now required |
+| `OIDC_ISSUER_URL` | `OIDC_ISSUER` |
+| `OIDC_SCOPE` | `OIDC_SCOPES` |
+| `OIDC_READONLY_ISSUER_URLS` | `OIDC_READONLY_ISSUERS`, comma-separated only |
+| `COLLECTOR_ADMIN_GROUP` | `ADMIN_GROUP` |
+| `CORS_ALLOWED_ORIGIN` | `CORS_ALLOWED_ORIGINS` |
+
+`OIDC_CLIENT_ID` is now required, and `OIDC_AUDIENCE` defaults to it (before, it was the other way round): set both
+to keep a deployment that set only `OIDC_AUDIENCE` working. `OIDC_GROUPS_CLAIM`, `OIDC_TRUSTED_ISSUERS` and
+`OIDC_DISCOVERY_TIMEOUT` are new. `GET /healthz` is gone: probes use `/health`, `/ready` or `/api/status`. Universam's
+SPA used it for its connection status and now checks `GET /api/suggest/streets` instead; with an older SPA the status
+shows HTTP 404 while lookups still work.
 
 ## Releasing
 

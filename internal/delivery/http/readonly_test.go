@@ -27,7 +27,7 @@ const (
 type testSigner func(iss string, key *rsa.PrivateKey, aud string) string
 
 // readOnlyTestIssuers are the providers of readOnlyTestHandler: main is
-// OIDC_ISSUER_URL, readOnly one of OIDC_READONLY_ISSUER_URLS, each with its
+// OIDC_ISSUER, readOnly one of OIDC_READONLY_ISSUERS, each with its
 // own key as in Authentik.
 type readOnlyTestIssuers struct {
 	main, readOnly       string
@@ -84,7 +84,6 @@ func TestReadOnlyIssuer(t *testing.T) {
 		{"read-only reverse", http.MethodGet, "/api/suggest/reverse", readOnly, http.StatusOK},
 		{"read-only lists streets", http.MethodGet, pathStreets, readOnly, http.StatusOK},
 		{"read-only gets a street", http.MethodGet, "/api/streets/0190e1a0-0000-7000-8000-000000000000", readOnly, http.StatusOK},
-		{"read-only health", http.MethodGet, "/healthz", readOnly, http.StatusOK},
 		{"read-only HEAD", http.MethodHead, "/api/cities", readOnly, http.StatusOK},
 		{"read-only writes", http.MethodPost, pathStreets, readOnly, http.StatusForbidden},
 		{"read-only deletes", http.MethodDelete, "/api/geo-objects/x", readOnly, http.StatusForbidden},

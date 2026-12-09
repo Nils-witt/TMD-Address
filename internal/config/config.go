@@ -24,10 +24,14 @@ import (
 
 // Config is tmd-address's configuration.
 type Config struct {
-	// ListenAddr is host:port; an empty host listens on every interface.
-	ListenAddr string `env:"LISTEN_ADDR" envDefault:":8080"`
-	// CORSAllowedOrigin is "*" or a comma-separated list of origins.
-	CORSAllowedOrigin string `env:"CORS_ALLOWED_ORIGIN" envDefault:"*"`
+	// HTTPAddr is host:port; an empty host listens on every interface.
+	HTTPAddr string `env:"HTTP_ADDR" envDefault:":8080"`
+	// CORSAllowedOrigins is "*" or a comma-separated list of origins.
+	CORSAllowedOrigins string `env:"CORS_ALLOWED_ORIGINS" envDefault:"*"`
+	// AdminGroup is the groups claim value whose members are admins: they
+	// manage collectors and the API tokens of service accounts. Empty means
+	// nobody.
+	AdminGroup string `env:"ADMIN_GROUP"`
 
 	// Log is LOG_LEVEL and LOG_FORMAT.
 	Log        logging.Config
@@ -43,81 +47,55 @@ type Config struct {
 	Obsolete []string `env:"-"`
 }
 
-// obsoleteVars are variables earlier versions read. Each is optional, so a
-// deployment that still sets one would otherwise not notice it is ignored.
+// useDatabaseURL is what became of the POSTGRES_* variables.
+const useDatabaseURL = "set DATABASE_URL instead"
+
+// obsoleteVars are variables earlier versions read, with what became of
+// them. A deployment that still sets an optional one would otherwise run on
+// the default without a word; for a required one, the startup error names
+// them.
 var obsoleteVars = map[string]string{
-	"OIDC_JWKS_URL": "the key set is always found via OpenID discovery",
+	"OIDC_JWKS_URL":             "the key set is always found via OpenID discovery",
+	"LISTEN_ADDR":               "renamed HTTP_ADDR",
+	"CORS_ALLOWED_ORIGIN":       "renamed CORS_ALLOWED_ORIGINS",
+	"OIDC_ISSUER_URL":           "renamed OIDC_ISSUER",
+	"OIDC_SCOPE":                "renamed OIDC_SCOPES",
+	"OIDC_READONLY_ISSUER_URLS": "renamed OIDC_READONLY_ISSUERS, comma-separated",
+	"COLLECTOR_ADMIN_GROUP":     "renamed ADMIN_GROUP",
+	"POSTGRES_HOST":             useDatabaseURL,
+	"POSTGRES_PORT":             useDatabaseURL,
+	"POSTGRES_USER":             useDatabaseURL,
+	"POSTGRES_PASSWORD":         useDatabaseURL,
+	"POSTGRES_DB":               useDatabaseURL,
+	"POSTGRES_SSLMODE":          useDatabaseURL,
 }
 
-// Database is where the data lives: DATABASE_URL, or a URL built from the
-// POSTGRES_* parts when it is unset.
+// Database is where the data lives.
 type Database struct {
-	URL      string `env:"DATABASE_URL"`
-	Host     string `env:"POSTGRES_HOST"     envDefault:"localhost"`
-	Port     string `env:"POSTGRES_PORT"     envDefault:"5432"`
-	User     string `env:"POSTGRES_USER"     envDefault:"address_serv"`
-	Password string `env:"POSTGRES_PASSWORD" envDefault:"address_serv"`
-	Name     string `env:"POSTGRES_DB"       envDefault:"address_serv"`
-	SSLMode  string `env:"POSTGRES_SSLMODE"  envDefault:"disable"`
+	URL string `env:"DATABASE_URL,required,notEmpty"`
 }
 
-// DSN returns the connection string.
-func (d Database) DSN() string {
-	if d.URL != "" {
-		return d.URL
-	}
-
-	u := url.URL{
-		Scheme:   "postgres",
-		User:     url.UserPassword(d.User, d.Password),
-		Host:     net.JoinHostPort(d.Host, d.Port),
-		Path:     "/" + d.Name,
-		RawQuery: url.Values{"sslmode": {d.SSLMode}}.Encode(),
-	}
-
-	return u.String()
-}
-
-// OIDC configures the identity provider: the access tokens accepted as
-// bearer tokens, the public client the web UI signs in with, and the
+// OIDC configures the identity provider: tmd-kit's shared OIDC settings
+// (the access tokens accepted as bearer tokens, and the public client the
+// web UI signs in with), the scopes the UI asks for, and the audience of
 // back-channel logout tokens.
 type OIDC struct {
-	// Issuer's access tokens may write.
-	Issuer   string `env:"OIDC_ISSUER_URL,required,notEmpty"`
-	Audience string `env:"OIDC_AUDIENCE,required,notEmpty"`
-	// ReadOnlyIssuers' tokens, of any audience, may only look addresses up.
-	ReadOnlyIssuers List `env:"OIDC_READONLY_ISSUER_URLS"`
-	// ClientID is the web UI's public client; empty is Audience, which fits
-	// providers that put a public client's own ID in the audience.
-	ClientID string `env:"OIDC_CLIENT_ID"`
-	Scope    string `env:"OIDC_SCOPE" envDefault:"openid profile email"`
-	// LogoutAudience is the aud of logout tokens; empty is the UI's client.
+	oidcauth.Config
+
+	// Scopes are what the web UI asks for, the full list.
+	Scopes []string `env:"OIDC_SCOPES" envSeparator:" " envDefault:"openid profile email"`
+	// LogoutAudience is the aud of logout tokens; empty is OIDC_CLIENT_ID.
 	LogoutAudience string `env:"OIDC_LOGOUT_AUDIENCE"`
 }
 
-// UIClientID is the client the web UI signs in with.
-func (o OIDC) UIClientID() string {
-	if o.ClientID != "" {
-		return o.ClientID
-	}
-
-	return o.Audience
-}
-
-// Options returns the verifier's options. Logout tokens are issued to the
-// client, like the UI's tokens.
+// Options returns the verifier's options.
 func (o OIDC) Options() oidcauth.Options {
-	clientID := o.LogoutAudience
-	if clientID == "" {
-		clientID = o.UIClientID()
+	opts := o.Config.Options()
+	if o.LogoutAudience != "" {
+		opts.ClientID = o.LogoutAudience
 	}
 
-	return oidcauth.Options{
-		Issuer:          o.Issuer,
-		Audience:        o.Audience,
-		ClientID:        clientID,
-		ReadOnlyIssuers: o.ReadOnlyIssuers,
-	}
+	return opts
 }
 
 // ProxyAuth lets a trusted reverse proxy name a verified client, read-only.
@@ -158,11 +136,8 @@ type Discovery struct {
 type Collectors struct {
 	// Dir empty is a collectors folder next to the binary, which cmd/address
 	// resolves.
-	Dir string `env:"COLLECTORS_DIR"`
-	// AdminGroup is the groups claim value whose members manage collectors
-	// and the API tokens of service accounts; empty means nobody.
-	AdminGroup string        `env:"COLLECTOR_ADMIN_GROUP"`
-	Timeout    time.Duration `env:"COLLECTOR_TIMEOUT"    envDefault:"10m"`
+	Dir     string        `env:"COLLECTORS_DIR"`
+	Timeout time.Duration `env:"COLLECTOR_TIMEOUT" envDefault:"10m"`
 	// GeoMaxDistanceMeters bounds the nearest-house-number fallback for geo
 	// objects; 0 turns it off.
 	GeoMaxDistanceMeters float64 `env:"COLLECTOR_GEO_MAX_DISTANCE_M" envDefault:"100"`
@@ -185,13 +160,20 @@ func Load(envFile string) (Config, error) {
 // load reads the configuration from environ, so tests needn't touch the
 // process environment.
 func load(environ map[string]string) (Config, error) {
+	obsolete := obsoleteIn(environ)
+
 	c, err := env.ParseAsWithOptions[Config](env.Options{Environment: environ})
 	if err != nil {
+		// A required variable missing is most likely one an upgrade renamed.
+		if len(obsolete) > 0 {
+			return Config{}, fmt.Errorf("parse environment: %w (variables of earlier versions are set: %s)", err, strings.Join(obsolete, "; "))
+		}
+
 		return Config{}, fmt.Errorf("parse environment: %w", err)
 	}
 
 	c.normalize()
-	c.Obsolete = obsoleteIn(environ)
+	c.Obsolete = obsolete
 
 	if err := c.Validate(); err != nil {
 		return Config{}, err
@@ -201,11 +183,21 @@ func load(environ map[string]string) (Config, error) {
 }
 
 func (c *Config) normalize() {
-	c.ListenAddr = strings.TrimSpace(c.ListenAddr)
-	c.CORSAllowedOrigin = strings.TrimSpace(c.CORSAllowedOrigin)
+	c.HTTPAddr = strings.TrimSpace(c.HTTPAddr)
+	c.CORSAllowedOrigins = strings.TrimSpace(c.CORSAllowedOrigins)
+	c.AdminGroup = strings.TrimSpace(c.AdminGroup)
+	c.Database.URL = strings.TrimSpace(c.Database.URL)
 	c.OIDC.Issuer = strings.TrimSpace(c.OIDC.Issuer)
-	c.OIDC.Audience = strings.TrimSpace(c.OIDC.Audience)
 	c.OIDC.ClientID = strings.TrimSpace(c.OIDC.ClientID)
+	c.OIDC.Audience = strings.TrimSpace(c.OIDC.Audience)
+	c.OIDC.GroupsClaim = strings.TrimSpace(c.OIDC.GroupsClaim)
+	// The provider is the verifier's own issuer; tmd-kit refuses an issuer
+	// given twice.
+	c.OIDC.TrustedIssuers = slices.DeleteFunc(trimList(c.OIDC.TrustedIssuers), func(iss string) bool {
+		return iss == c.OIDC.Issuer
+	})
+	c.OIDC.ReadOnlyIssuers = trimList(c.OIDC.ReadOnlyIssuers)
+	c.OIDC.Scopes = trimList(c.OIDC.Scopes)
 	c.OIDC.LogoutAudience = strings.TrimSpace(c.OIDC.LogoutAudience)
 	c.ProxyAuth.Header = strings.TrimSpace(c.ProxyAuth.Header)
 	c.Logout.AMQPURL = strings.TrimSpace(c.Logout.AMQPURL)
@@ -214,14 +206,14 @@ func (c *Config) normalize() {
 	c.Discovery.Secret = strings.TrimSpace(c.Discovery.Secret)
 	c.Discovery.URL = strings.TrimSpace(c.Discovery.URL)
 	c.Discovery.TokenClients = trimList(c.Discovery.TokenClients)
-	c.Collectors.AdminGroup = strings.TrimSpace(c.Collectors.AdminGroup)
 }
 
 // Validate rejects a configuration the server can't start with, before it
 // touches the database.
 func (c *Config) Validate() error {
-	if _, _, err := net.SplitHostPort(c.ListenAddr); err != nil {
-		return fmt.Errorf("LISTEN_ADDR %q must be host:port, e.g. :8080: %w", c.ListenAddr, err)
+	// A bare port is the most likely mistake.
+	if _, _, err := net.SplitHostPort(c.HTTPAddr); err != nil {
+		return fmt.Errorf("HTTP_ADDR %q must be host:port, e.g. :8080: %w", c.HTTPAddr, err)
 	}
 
 	if c.ProxyAuth.Header != "" && len(c.ProxyAuth.TrustedProxies) == 0 {
@@ -238,8 +230,22 @@ func (c *Config) Validate() error {
 }
 
 func (o OIDC) validate() error {
-	if slices.Contains(o.ReadOnlyIssuers, o.Issuer) {
-		return fmt.Errorf("OIDC_READONLY_ISSUER_URLS: %s is OIDC_ISSUER_URL", o.Issuer)
+	if strings.ContainsAny(o.Audience, ", ") {
+		return errors.New("OIDC_AUDIENCE takes a single audience")
+	}
+
+	for _, iss := range o.ReadOnlyIssuers {
+		if iss == o.Issuer || slices.Contains(o.TrustedIssuers, iss) {
+			return fmt.Errorf("OIDC_READONLY_ISSUERS: %s is also a full-access issuer", iss)
+		}
+	}
+
+	if len(o.Scopes) == 0 {
+		return errors.New("OIDC_SCOPES must not be empty")
+	}
+
+	if o.DiscoveryTimeout <= 0 {
+		return fmt.Errorf("OIDC_DISCOVERY_TIMEOUT %s must be positive", o.DiscoveryTimeout)
 	}
 
 	return nil
@@ -317,16 +323,6 @@ func obsoleteIn(environ map[string]string) []string {
 	slices.Sort(found)
 
 	return found
-}
-
-// List is a list separated by commas or white space.
-type List []string
-
-// UnmarshalText implements encoding.TextUnmarshaler.
-func (l *List) UnmarshalText(text []byte) error {
-	*l = splitList(string(text))
-
-	return nil
 }
 
 // Prefixes is a list of IP addresses and CIDR subnets, separated by commas

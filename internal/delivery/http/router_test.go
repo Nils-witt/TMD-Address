@@ -18,7 +18,7 @@ func TestRouting(t *testing.T) {
 	registerGeoObjectRoutes(routes, nil)
 
 	ui := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) })
-	root := NewHandler(Config{CORSAllowedOrigin: "*", UI: ui}, nil, nil, nil, nil, nil)
+	root := NewHandler(Config{CORSAllowedOrigins: "*", UI: ui}, nil, nil, nil, nil, nil)
 
 	tests := []struct {
 		name         string

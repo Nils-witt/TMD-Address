@@ -51,12 +51,12 @@ Each directory is its own Git repository with its own `main`. The TMD root does 
 - `internal/config/`: the caarlos0/env `Config` struct, read from the environment and an optional `.env`, with `Validate`. Every rule is checked before the server touches the database. `example_test.go` keeps `.env.example` and the README's configuration table in step with it.
 - Packages: the clean-architecture layout of every TMD service (the API's is the model). `internal/domain` holds the entities, inputs, filters, the export document, the collectors' types, the sentinel errors and the validation that needs no database; it imports no other package of the module except `domain/contract`, and its entities keep their `db` tags. `internal/usecase` holds the business rules and their ports (`usecase/collectors`) and imports `domain` only. `internal/infrastructure` holds the adapters (`postgres`, `collectorexec`), which implement those ports (checked at compile time: `postgres/ports.go`, `collectorexec/processes.go`) and never import `delivery`. `internal/delivery/http` holds the router, the middleware and the handlers. Keep new code to that rule: a port a use case needs goes into its package. The handlers still call the `postgres` stores directly: `delivery` importing `infrastructure` is the one known exception.
 - `internal/delivery/http/` (package `http`, imported as `httpdelivery`): HTTP layer on Gin (as in the API). Handlers are `gin.HandlerFunc`s; each resource has a `registerXRoutes(rg gin.IRouter, store)` file, and `get(rg, path, h)` registers GET and HEAD alike. `api.go` builds the chain: gzip (outside Gin, skipped for WebSockets) → logging → CORS (answers every OPTIONS preflight) → the public routes, or the `authed` group with proxy auth → auth → `requireReadAccess`. `newEngine` sets Gin to route like the `ServeMux` it replaced: escaped path matching (an escaped `/` in an external ID stays one segment), 405 for a known path, no redirects; `router_test.go` pins this. `writeError` aborts the chain, so middleware just calls it and returns. The principal lives in the request context (`setPrincipal`/`principalFrom`), not `c.Set`. Tests drive handlers and middleware through `serveGin` (`gin_test.go`).
-  - `auth.go`: every route except `/docs`, `/ui*`, `/ui-config`, `/api/version`, the tmd-kit `health` routes (`/health`, `/ready`, `/api/status`) and `/auth/backchannel-logout` needs `Authorization: Bearer <token>`. That token is either an OIDC JWT (verified by tmd-kit `oidcauth`, configured by `config.OIDC.Options`) or a tmd-kit API token (`tmd_address_api_…`, recognised by `tokens.IsToken` and checked by `apitoken.Service.Authenticate`; the old `asv_` tokens are refused). `setPrincipal` stores the local `principal` and, for OIDC and API-token principals, tmd-kit's `auth.Principal`, which the token routes read.
-  - Token routes: tmd-kit `tokenhttp` (`/api/tokens`, and `/api/service-accounts/:name/tokens` for `COLLECTOR_ADMIN_GROUP`), registered in `api.go`. Only an OIDC sign-in with full access manages tokens. Their errors are RFC 9457 problems, not `{"error": …}`, and their JSON is snake_case; the UI's `errorText` reads both.
-  - `readonly.go`: read-only principals (`principal.ReadOnly`): OIDC JWTs from one of `OIDC_READONLY_ISSUER_URLS` (any audience; each issuer is verified against its own discovered key set), and requests without a token that a trusted proxy names in `PROXY_AUTH_HEADER` (from `TRUSTED_PROXIES` only; e.g. an mTLS proxy). `requireReadAccess` lets them GET only `/healthz` and the lookups in `readOnlyRoutes`, 403 otherwise. Universam's SPA calls tmd-address this way.
+  - `auth.go`: every route except `/docs`, `/ui*`, `/ui-config`, `/api/version`, the tmd-kit `health` routes (`/health`, `/ready`, `/api/status`) and `/auth/backchannel-logout` needs `Authorization: Bearer <token>`. That token is either an OIDC JWT (verified by tmd-kit `oidcauth`, configured by `config.OIDC`, which embeds tmd-kit's `oidcauth.Config` with the shared `OIDC_*` names, and its `Options`) or a tmd-kit API token (`tmd_address_api_…`, recognised by `tokens.IsToken` and checked by `apitoken.Service.Authenticate`; the old `asv_` tokens are refused). `setPrincipal` stores the local `principal` and, for OIDC and API-token principals, tmd-kit's `auth.Principal`, which the token routes read.
+  - Token routes: tmd-kit `tokenhttp` (`/api/tokens`, and `/api/service-accounts/:name/tokens` for `ADMIN_GROUP`), registered in `api.go`. Only an OIDC sign-in with full access manages tokens. Their errors are RFC 9457 problems, not `{"error": …}`, and their JSON is snake_case; the UI's `errorText` reads both.
+  - `readonly.go`: read-only principals (`principal.ReadOnly`): OIDC JWTs from one of `OIDC_READONLY_ISSUERS` (any audience; each issuer is verified against its own discovered key set), and requests without a token that a trusted proxy names in `PROXY_AUTH_HEADER` (from `TRUSTED_PROXIES` only; e.g. an mTLS proxy). `requireReadAccess` lets them GET only the lookups in `readOnlyRoutes`, 403 otherwise. Universam's SPA calls tmd-address this way (and checks it can with `GET /api/suggest/streets`, which answers `[]` without a name).
   - `suggest.go`: `/api/suggest/*`, what an address form suggests while typed into (prefix first, bounded, one request per field; `postgres.SuggestStore`), and `/api/suggest/reverse`, the nearest places flattened. Their snake_case JSON is what Universam's SPA (`frontend/src/api/address.ts`) reads.
   - `transfer.go`: `GET /api/export` and `POST /api/import` (`postgres.TransferStore`), a JSON document of streets with their house numbers and geo objects, keyed by natural keys rather than IDs so it moves between instances. Both filter by source (`manual=true`, repeatable `collector=<id>`), and the rows selected rows need always come along. Imported rows are always manual; rows a collector owns are never changed.
-  - `backchannel_logout.go`: `POST /auth/backchannel-logout` (no auth: tmd-kit `logout.Service` verifies the logout token against `OIDC_ISSUER_URL` for `OIDC_LOGOUT_AUDIENCE`), and the revocation check `authMiddleware` and the collector event stream apply to OIDC tokens.
+  - `backchannel_logout.go`: `POST /auth/backchannel-logout` (no auth: tmd-kit `logout.Service` verifies the logout token against `OIDC_ISSUER` for `OIDC_LOGOUT_AUDIENCE`), and the revocation check `authMiddleware` and the collector event stream apply to OIDC tokens.
   - `openapi.yaml`: the API spec, embedded and served at `/docs`. **This is the source of truth.** The root-level `openapi.yaml` is obsolete.
   - `spa/`: serves the embedded SPA with an index.html fallback.
 - `internal/infrastructure/postgres/`: pgx data access (a `pgxpool.Pool`), one `XStore` per resource; the query helpers (`queryAll`, `queryOne`, `execOne`, `updateColumns`, `copyRows`, …) are in `db.go`. Rows scan into structs by column name (`pgx.RowToStructByName`), so each table has a `xColumns` list to select. `migrate.go` applies the goose migrations in `migrations/` (embedded) on every startup, under goose's advisory lock. `Migrate` then runs tmd-kit's `tokens.Migrate` (own version table `tmd_kit_tokens_goose_db_version`), whose `api_tokens` replaced the old one `00002_kit_tokens.sql` drops. `00001_baseline.sql` adopts the schema the GORM releases built (`IF NOT EXISTS` throughout; `TestMigrate_AdoptsGormSchema` checks it against `testdata/schema_gorm.sql`). It needs the `cube` and `earthdistance` extensions for nearest-neighbour queries via `ll_to_earth`.
@@ -71,8 +71,8 @@ Each directory is its own Git repository with its own `main`. The TMD root does 
 
 ```sh
 # Backend
-docker compose up -d postgres           # local DB on POSTGRES_PORT (5438 in .env.example)
-cp .env.example .env                    # then set OIDC_ISSUER_URL (required)
+docker compose up -d postgres           # local DB on port 5438 (.env.example's DATABASE_URL)
+cp .env.example .env                    # then set OIDC_ISSUER and OIDC_CLIENT_ID (required)
 make help                               # list the targets
 make run                                # go run ./cmd/address
 make test                               # go test -race -shuffle=on ./...
@@ -83,7 +83,7 @@ go mod tidy -diff                       # CI fails if go.mod isn't tidy
 
 # Frontend (run from frontend/)
 npm ci
-npm run dev                             # proxies /api, /ui-config, /healthz, /docs to :8080
+npm run dev                             # proxies /api, /ui-config, /docs to :8080
 npm run build                           # tsc -b && vite build, output goes to dist/ and is embedded by Go
 npm run lint && npm run format:check    # oxlint + prettier; run `npm run format` to fix
 ```
@@ -93,10 +93,10 @@ Run `make hooks` once per clone: the pre-commit hook in `.githooks/` checks hygi
 ## Tests
 
 - Unit tests (validation, parsing) always run.
-- Store tests, API integration tests and benchmarks need a real PostgreSQL and **are skipped unless `ADDRESS_SERV_TEST_DSN` is set**. They **wipe the database**, so never point it at one with data you care about:
+- Store tests, API integration tests and benchmarks need a real PostgreSQL and **are skipped unless `TEST_DATABASE_URL` is set**. They **wipe the database**, so never point it at one with data you care about:
   ```sh
-  ADDRESS_SERV_TEST_DSN=postgres://user:pass@localhost:5438/address_serv_test go test ./...
-  ADDRESS_SERV_TEST_DSN=... go test -run '^$' -bench . -benchmem ./internal/infrastructure/postgres
+  TEST_DATABASE_URL=postgres://user:pass@localhost:5438/address_serv_test go test ./...
+  TEST_DATABASE_URL=... go test -run '^$' -bench . -benchmem ./internal/infrastructure/postgres
   ```
 - Tests are table-driven and use `t.Parallel()`. Use the standard library `testing` package; there is no testify.
 - A green `go test` run without the DSN has not exercised the DB code. Say so when reporting results.

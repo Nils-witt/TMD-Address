@@ -16,7 +16,7 @@ import (
 )
 
 // OpenIsolated returns a migrated database whose tables live in a fresh
-// schema of the database at ADDRESS_SERV_TEST_DSN, dropped when the test
+// schema of the database at TEST_DATABASE_URL, dropped when the test
 // ends. It skips the test when the variable is unset.
 //
 // Tests need it when they touch rows they don't own: reloading collectors,
@@ -24,9 +24,9 @@ import (
 func OpenIsolated(tb testing.TB) *pgxpool.Pool {
 	tb.Helper()
 
-	dsn := os.Getenv("ADDRESS_SERV_TEST_DSN")
+	dsn := os.Getenv("TEST_DATABASE_URL")
 	if dsn == "" {
-		tb.Skip("ADDRESS_SERV_TEST_DSN not set")
+		tb.Skip("TEST_DATABASE_URL not set")
 	}
 
 	admin, err := postgres.Open(tb.Context(), dsn)

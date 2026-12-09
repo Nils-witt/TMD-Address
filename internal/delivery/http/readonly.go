@@ -32,9 +32,6 @@ func readOnlyAllowed(r *http.Request) bool {
 	// Cleaned, so "/api/streets/../tokens" counts as "/api/tokens" even
 	// though the router would not match it.
 	p := path.Clean(r.URL.Path)
-	if p == "/healthz" {
-		return true
-	}
 
 	return slices.ContainsFunc(readOnlyRoutes, func(prefix string) bool {
 		return p == prefix || strings.HasPrefix(p, prefix+"/")

@@ -27,9 +27,9 @@ var gormSchema string
 func openIsolatedDB(t *testing.T) *pgxpool.Pool {
 	t.Helper()
 
-	dsn := os.Getenv("ADDRESS_SERV_TEST_DSN")
+	dsn := os.Getenv("TEST_DATABASE_URL")
 	if dsn == "" {
-		t.Skip("ADDRESS_SERV_TEST_DSN not set")
+		t.Skip("TEST_DATABASE_URL not set")
 	}
 
 	// Creates the extensions in public, where the isolated schema's

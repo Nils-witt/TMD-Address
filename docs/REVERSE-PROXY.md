@@ -23,7 +23,7 @@ bearer token.
 - **Allow request bodies of 128 MiB** for `POST /api/import` (an export
   document), and large ones for `POST /api/bulk`.
 - **Preserve `Host`, pass `OPTIONS` through and add no `Access-Control-*`
-  headers**: tmd-address answers CORS itself (`CORS_ALLOWED_ORIGIN`). Don't
+  headers**: tmd-address answers CORS itself (`CORS_ALLOWED_ORIGINS`). Don't
   compress again: tmd-address gzips its responses.
 - **Rate limit** (below).
 
@@ -35,8 +35,8 @@ bearer token.
 - Send `Strict-Transport-Security`; tmd-address does not.
 - Use `GET /ready` as the health check (no token needed): it answers 503
   while the database is unreachable or the server is shutting down.
-  `GET /health` only says the process is up. `/healthz` needs a token and is
-  deprecated.
+  `GET /health` only says the process is up. Forward `GET /api/status`
+  (build and instance, no token) too. `/healthz` is gone: it answers 404.
 - Not cache `/api/` responses: they depend on the caller's token.
 
 ## Rate limiting
@@ -138,6 +138,6 @@ server {
 
 Set `PROXY_AUTH_HEADER=X-SSL-Client-DN` and this proxy's address in
 `TRUSTED_PROXIES`. Such requests (without a bearer token) are read-only. List
-the SPA's origin in `CORS_ALLOWED_ORIGIN` (not `*`), since the browser sends
+the SPA's origin in `CORS_ALLOWED_ORIGINS` (not `*`), since the browser sends
 the certificate with credentialed requests. The SPA reaches this host as
 `mtlsAddressBaseUrl`.

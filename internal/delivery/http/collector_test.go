@@ -29,7 +29,7 @@ func TestRequireAdminGroup(t *testing.T) {
 		wantBody string
 	}{
 		{name: "member", group: adminGroup, p: member, wantCode: http.StatusOK},
-		{name: "not configured", p: member, wantCode: http.StatusForbidden, wantBody: "set COLLECTOR_ADMIN_GROUP"},
+		{name: "not configured", p: member, wantCode: http.StatusForbidden, wantBody: "set ADMIN_GROUP"},
 		{name: "not a member", group: adminGroup, p: principal{OIDC: &oidcauth.Principal{Groups: []string{"users"}}}, wantCode: http.StatusForbidden, wantBody: "membership in the group"},
 		{name: "API token", group: adminGroup, p: principal{APIToken: &tokens.Token{ID: "t1"}}, wantCode: http.StatusForbidden, wantBody: "API tokens"},
 	}

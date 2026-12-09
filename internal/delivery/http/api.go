@@ -23,9 +23,9 @@ type Config struct {
 	// ProxyAuth authenticates the clients a trusted reverse proxy names,
 	// read-only.
 	ProxyAuth ProxyAuthConfig
-	// CORSAllowedOrigin is "*" or a comma-separated list of the origins
+	// CORSAllowedOrigins is "*" or a comma-separated list of the origins
 	// allowed to call the API from a browser.
-	CORSAllowedOrigin string
+	CORSAllowedOrigins string
 	// Suggest serves /api/suggest/*. Nil leaves those routes out.
 	Suggest *postgres.SuggestStore
 	// Transfer serves GET /api/export and POST /api/import. Nil leaves those
@@ -69,7 +69,7 @@ func NewHandler(
 	apiTokens *apitoken.Service,
 ) http.Handler {
 	engine := newEngine()
-	engine.Use(loggingMiddleware, corsMiddleware(cfg.CORSAllowedOrigin))
+	engine.Use(loggingMiddleware, corsMiddleware(cfg.CORSAllowedOrigins))
 
 	if cfg.Ready == nil {
 		cfg.Ready = health.NewReadiness("")
@@ -127,10 +127,6 @@ func NewHandler(
 		cfg.Collectors.Revocations = cfg.Revocations
 		registerCollectorRoutes(authed, cfg.Collectors)
 	}
-
-	// Deprecated for /health, which needs no token; gone in a later
-	// release.
-	get(authed, "/healthz", func(c *gin.Context) { c.Status(http.StatusOK) })
 
 	// gzip shrinks the unfiltered street list ~5x (833 KB → 156 KB for 5,000
 	// streets) and the UI bundles ~3x; responses under 1 KB, already

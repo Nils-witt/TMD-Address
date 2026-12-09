@@ -17,7 +17,7 @@ COLLECTORS_DIR=./collectors go run ./cmd/address
 
 Then open *Collectors* in the web UI, configure the settings, and run it.
 Opening the page requires membership in the group configured in
-`COLLECTOR_ADMIN_GROUP`.
+`ADMIN_GROUP`.
 
 You can also run the collector by hand:
 

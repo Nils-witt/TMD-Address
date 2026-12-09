@@ -89,25 +89,6 @@ paths:
               schema:
                 $ref: "#/components/schemas/Status"
 
-  /healthz:
-    get:
-      summary: Health check (deprecated)
-      description: >-
-        Superseded by /health, /ready and /api/status, which need no token;
-        to be removed.
-      deprecated: true
-      operationId: healthCheck
-      tags: [health]
-      responses:
-        "200":
-          description: Service is healthy
-        "401":
-          description: Missing or invalid bearer token
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-
   /api/version:
     get:
       summary: Build information
@@ -132,7 +113,7 @@ paths:
         Called by the OpenID provider (register it as the client's
         back-channel logout URL) when a user's session there ends, as OpenID
         Connect Back-Channel Logout 1.0 describes. The logout token, signed
-        by OIDC_ISSUER_URL's provider for OIDC_LOGOUT_AUDIENCE (default
+        by OIDC_ISSUER's provider for OIDC_LOGOUT_AUDIENCE (default
         OIDC_CLIENT_ID), is the only authentication.
 
         OIDC tokens of the user issued before the logout are then refused
@@ -142,7 +123,7 @@ paths:
         With AMQP_URL the logout is also published to the other services
         (the API, the tile server) over RabbitMQ, and the logouts they
         receive apply here the same way, including to tokens of
-        OIDC_READONLY_ISSUER_URLS.
+        OIDC_READONLY_ISSUERS.
       operationId: backchannelLogout
       tags: [health]
       security: []
@@ -1619,8 +1600,8 @@ paths:
     get:
       summary: List a service account's API tokens
       description: >-
-        For members of the admin group (COLLECTOR_ADMIN_GROUP, from the
-        access token's groups claim) only. A service account
+        For members of the admin group (ADMIN_GROUP, from the access
+        token's OIDC_GROUPS_CLAIM) only. A service account
         (`service:<name>`) is another service or script; its tokens can do
         what a user's can. The tokens service discovery hands out are listed
         here too, named `auto:<instance>`.
@@ -1693,8 +1674,8 @@ paths:
       description: >-
         Lists every collector found in the collectors folder, including missing
         and invalid ones, each with its last run. Requires membership in
-        the group COLLECTOR_ADMIN_GROUP names, as listed in the OIDC token's
-        groups claim; API tokens are rejected.
+        the group ADMIN_GROUP names, as listed in the OIDC token's
+        OIDC_GROUPS_CLAIM; API tokens are rejected.
       operationId: listCollectors
       tags: [collectors]
       responses:
@@ -2166,8 +2147,8 @@ components:
         (`tmd_address_api_…`) created at /api/tokens. The `asv_` tokens of
         before tmd-kit no longer work.
 
-        A JWT issued by one of OIDC_READONLY_ISSUER_URLS, whatever its
-        audience, is read-only: it may only GET /healthz and the address lookups
+        A JWT issued by one of OIDC_READONLY_ISSUERS, whatever its
+        audience, is read-only: it may only GET the address lookups
         (/api/streets, /api/house-numbers, /api/cities, /api/districts,
         /api/geo-objects, /api/reverse, /api/addresses/search, /api/suggest
         and the routes below them); anything else answers 403. So is a

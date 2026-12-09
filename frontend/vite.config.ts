@@ -4,7 +4,7 @@ import { defineConfig } from 'vite';
 // Proxies every backend path to the local Go server during `npm run dev`,
 // so the frontend gets live reload without rebuilding the Go binary.
 const backendTarget = 'http://localhost:8080';
-const proxiedPaths = ['/api', '/ui-config', '/healthz', '/docs'];
+const proxiedPaths = ['/api', '/ui-config', '/docs'];
 
 // `ws` forwards WebSocket handshakes too (/api/collector-events).
 const targetConfig = { target: backendTarget, changeOrigin: true, ws: true };

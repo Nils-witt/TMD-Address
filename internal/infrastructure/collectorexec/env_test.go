@@ -16,7 +16,7 @@ func TestBaseEnv_PassesOnlyTheAllowlist(t *testing.T) {
 
 	appEnv := map[string]string{
 		"PATH": "/bin", "HTTPS_PROXY": "http://proxy", "DATABASE_URL": "postgres://secret",
-		"POSTGRES_PASSWORD": "secret", "OIDC_ISSUER_URL": "https://sso",
+		"POSTGRES_PASSWORD": "secret", "OIDC_ISSUER": "https://sso",
 	}
 	lookup := func(k string) (string, bool) { v, ok := appEnv[k]; return v, ok }
 
