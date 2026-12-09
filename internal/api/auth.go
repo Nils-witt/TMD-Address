@@ -9,15 +9,19 @@ import (
 
 	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/gin-gonic/gin"
-	"github.com/google/uuid"
 
-	"nilswitt.dev/tmd-address/internal/store"
+	kitauth "nilswitt.dev/tmd-kit/auth"
 	"nilswitt.dev/tmd-kit/oidcauth"
+	"nilswitt.dev/tmd-kit/tokens"
 )
 
 type contextKey string
 
 const principalContextKey contextKey = "principal"
+
+// legacyTokenPrefix starts the API tokens of before tmd-kit, which are
+// refused like any unknown token but not logged as a bad OIDC token.
+const legacyTokenPrefix = "asv_"
 
 var (
 	errMissingAuthHeader   = errors.New("missing Authorization header")
@@ -28,11 +32,12 @@ var (
 type principal struct {
 	// Subject is the OIDC "sub" of the user, or of the API token's owner.
 	Subject string
-	// Name is a display name for the user, for recording who owns a token.
+	// Name is a display name for the user, recorded as who started a
+	// collector run; an API token's owner for a token.
 	Name string
-	// APITokenID is set when the request carried an API token rather than an
-	// OIDC token.
-	APITokenID *uuid.UUID
+	// APIToken is set when the request carried a static API token rather
+	// than an OIDC token.
+	APIToken *tokens.Token
 	// OIDC is the verified OIDC token's principal; nil for API tokens and
 	// proxy-authenticated clients.
 	OIDC *oidcauth.Principal
@@ -53,16 +58,17 @@ type TokenVerifier interface {
 	Verify(ctx context.Context, rawToken string) (oidcauth.Principal, error)
 }
 
-// apiTokenAuthenticator resolves an API token secret to its stored token.
+// apiTokenAuthenticator resolves an API token to its stored token
+// (*apitoken.Service).
 type apiTokenAuthenticator interface {
-	Authenticate(ctx context.Context, secret string) (store.APIToken, error)
+	Authenticate(ctx context.Context, raw string) (tokens.Token, error)
 }
 
 // authMiddleware requires a bearer token on every request: either a JWT
-// issued by the configured OpenID Connect provider, or an API token (told
-// apart by store.APITokenPrefix). An OIDC token a back-channel logout revoked
+// issued by the configured OpenID Connect provider, or a tmd-kit API token
+// ("tmd_address_api_…", told apart by tokens.IsToken). An OIDC token a back-channel logout revoked
 // (revoked, nil for none) is refused.
-func authMiddleware(verifier TokenVerifier, tokens apiTokenAuthenticator, revoked TokenRevocations) gin.HandlerFunc {
+func authMiddleware(verifier TokenVerifier, apiTokens apiTokenAuthenticator, revoked TokenRevocations) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		// Authenticated by a trusted proxy already.
 		if _, ok := principalFrom(c.Request.Context()); ok {
@@ -76,8 +82,8 @@ func authMiddleware(verifier TokenVerifier, tokens apiTokenAuthenticator, revoke
 		}
 
 		var p principal
-		if strings.HasPrefix(tokenString, store.APITokenPrefix) {
-			p, err = apiTokenPrincipal(c.Request.Context(), tokens, tokenString)
+		if tokens.IsToken(tokenString) || strings.HasPrefix(tokenString, legacyTokenPrefix) {
+			p, err = apiTokenPrincipal(c.Request.Context(), apiTokens, tokenString)
 		} else {
 			p, err = oidcPrincipal(c.Request.Context(), verifier, tokenString)
 			if err == nil && tokenRevoked(revoked, p.OIDC) {
@@ -103,9 +109,38 @@ func authMiddleware(verifier TokenVerifier, tokens apiTokenAuthenticator, revoke
 
 // setPrincipal stores p in the request's context, where principalFrom finds
 // it. The request context rather than c.Set, so code given only a
-// context.Context, such as a store call, could see it too.
+// context.Context, such as a store call, could see it too. The tmd-kit
+// principal goes along for the token routes (tokenhttp); a client a proxy
+// authenticated gets none, as it is neither.
 func setPrincipal(c *gin.Context, p principal) {
-	c.Request = c.Request.WithContext(context.WithValue(c.Request.Context(), principalContextKey, p))
+	ctx := context.WithValue(c.Request.Context(), principalContextKey, p)
+	if kp, ok := p.kit(); ok {
+		ctx = kitauth.WithPrincipal(ctx, kp)
+	}
+
+	c.Request = c.Request.WithContext(ctx)
+}
+
+// kit returns p as a tmd-kit principal.
+func (p principal) kit() (kitauth.Principal, bool) {
+	switch {
+	case p.APIToken != nil:
+		kp := kitauth.Principal{
+			Method: kitauth.MethodAPIToken, Subject: p.APIToken.Owner, OwnerKind: p.APIToken.OwnerKind, TokenID: p.APIToken.ID,
+		}
+		if p.APIToken.ExpiresAt != nil {
+			kp.ExpiresAt = *p.APIToken.ExpiresAt
+		}
+
+		return kp, true
+	case p.OIDC != nil:
+		return kitauth.Principal{
+			Method: kitauth.MethodOIDC, Subject: p.Subject, OwnerKind: tokens.OwnerUser,
+			ReadOnly: p.ReadOnly, OIDC: p.OIDC, ExpiresAt: p.OIDC.ExpiresAt,
+		}, true
+	default:
+		return kitauth.Principal{}, false
+	}
 }
 
 func oidcPrincipal(ctx context.Context, verifier TokenVerifier, tokenString string) (principal, error) {
@@ -119,25 +154,25 @@ func oidcPrincipal(ctx context.Context, verifier TokenVerifier, tokenString stri
 	}
 
 	// A token without "sub" still authenticates; only owning API tokens
-	// needs a subject (see requireTokenOwner).
+	// needs a subject.
 	return principal{Subject: op.Subject, Name: displayName(op), OIDC: &op, ReadOnly: op.ReadOnly}, nil
 }
 
-func apiTokenPrincipal(ctx context.Context, tokens apiTokenAuthenticator, secret string) (principal, error) {
-	if tokens == nil {
-		return principal{}, store.ErrInvalidAPIToken
+func apiTokenPrincipal(ctx context.Context, apiTokens apiTokenAuthenticator, raw string) (principal, error) {
+	if apiTokens == nil {
+		return principal{}, tokens.ErrUnauthenticated
 	}
 
-	t, err := tokens.Authenticate(ctx, secret)
+	t, err := apiTokens.Authenticate(ctx, raw)
 	if err != nil {
-		if !errors.Is(err, store.ErrInvalidAPIToken) {
+		if !errors.Is(err, tokens.ErrUnauthenticated) {
 			slog.ErrorContext(ctx, "API token lookup failed", "error", err)
 		}
 
 		return principal{}, err
 	}
 
-	return principal{Subject: t.OwnerSub, Name: t.OwnerName, APITokenID: &t.ID}, nil
+	return principal{Subject: t.Owner, Name: t.Owner, APIToken: &t}, nil
 }
 
 // displayName picks the most readable name claim present, falling back to sub.

@@ -6,28 +6,29 @@ import (
 	"testing"
 	"time"
 
-	"nilswitt.dev/tmd-address/internal/store"
 	"nilswitt.dev/tmd-kit/servicebus"
 )
 
 // testClient is a service allowed to get a token.
 const testClient = "tiles"
 
+//nolint:gosec // G101: a made-up token
+const testSecret = "tmd_address_api_0123456789abcdef"
+
 type fakeServiceTokens struct {
-	client, instance string
-	ttl              time.Duration
-	err              error
+	owner, name string
+	ttl         time.Duration
+	err         error
 }
 
-func (f *fakeServiceTokens) ReplaceServiceToken(_ context.Context, client, instance string, ttl time.Duration) (store.APIToken, string, error) {
+func (f *fakeServiceTokens) Replace(_ context.Context, owner, name string, ttl time.Duration) (string, time.Time, error) {
 	if f.err != nil {
-		return store.APIToken{}, "", f.err
+		return "", time.Time{}, f.err
 	}
 
-	f.client, f.instance, f.ttl = client, instance, ttl
-	expires := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	f.owner, f.name, f.ttl = owner, name, ttl
 
-	return store.APIToken{Prefix: "asv_abcdefgh", ExpiresAt: &expires}, "asv_secret", nil
+	return testSecret, time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC), nil
 }
 
 func TestTokenIssuer(t *testing.T) {
@@ -40,7 +41,7 @@ func TestTokenIssuer(t *testing.T) {
 		wantToken string
 		wantErr   bool
 	}{
-		{name: "allowed", client: testClient, wantToken: "asv_secret"},
+		{name: "allowed", client: testClient, wantToken: testSecret},
 		{name: "not allowed", client: "api", wantErr: true},
 		{name: "store fails", client: testClient, storeErr: errors.New("db down"), wantErr: true},
 	}
@@ -60,7 +61,7 @@ func TestTokenIssuer(t *testing.T) {
 				return
 			}
 
-			if tokens.client != testClient || tokens.instance != "i1" || tokens.ttl != time.Hour || expires.IsZero() {
+			if tokens.owner != "service:"+testClient || tokens.name != "auto:i1" || tokens.ttl != time.Hour || expires.IsZero() {
 				t.Errorf("store got %+v, expires %v", tokens, expires)
 			}
 		})

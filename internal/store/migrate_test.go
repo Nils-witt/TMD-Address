@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/pgx/v5/stdlib"
 )
 
 //go:embed testdata/schema_gorm.sql
@@ -111,6 +112,47 @@ func TestMigrate_Concurrently(t *testing.T) {
 		if err != nil {
 			t.Errorf("Migrate %d: %v", i, err)
 		}
+	}
+}
+
+// TestMigrate_KitTokensDown rolls 00002 back and forward again: the old
+// token table must come back, and tmd-kit's tables be created afresh.
+func TestMigrate_KitTokensDown(t *testing.T) {
+	t.Parallel()
+
+	db := openIsolatedDB(t)
+	if err := Migrate(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+
+	sqlDB := stdlib.OpenDBFromPool(db)
+
+	t.Cleanup(func() { _ = sqlDB.Close() })
+
+	provider, err := newMigrationProvider(sqlDB)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := provider.DownTo(t.Context(), 1); err != nil {
+		t.Fatalf("migrate down to the baseline: %v", err)
+	}
+
+	hasColumn := func(table, column string) bool {
+		return countT(t, db, `SELECT count(*) FROM information_schema.columns
+			WHERE table_schema = current_schema() AND table_name = $1 AND column_name = $2`, table, column) == 1
+	}
+
+	if !hasColumn("api_tokens", "owner_sub") || hasColumn("api_tokens", "owner") {
+		t.Fatal("down did not restore the old api_tokens table")
+	}
+
+	if err := Migrate(t.Context(), db); err != nil {
+		t.Fatalf("migrate up again: %v", err)
+	}
+
+	if !hasColumn("api_tokens", "owner") || !hasColumn("mcp_token_scopes", "scope") {
+		t.Fatal("up did not create tmd-kit's token tables")
 	}
 }
 

@@ -65,14 +65,14 @@ export default function APITokensTable({
           </TableHead>
           <TableBody>
             {tokens.map((token) => {
-              const expired = token.expiresAt !== null && Date.parse(token.expiresAt) <= now;
+              const expired = token.expires_at !== null && Date.parse(token.expires_at) <= now;
               return (
                 <TableRow key={token.id} hover>
                   <TableCell>{token.name}</TableCell>
-                  <TableCell className="api-tokens-table__prefix">{token.prefix}…</TableCell>
-                  <TableCell>{date(token.createdAt)}</TableCell>
+                  <TableCell className="api-tokens-table__prefix">{token.hint}</TableCell>
+                  <TableCell>{date(token.created_at)}</TableCell>
                   <TableCell>
-                    {token.expiresAt ? date(token.expiresAt) : t('apiTokens.never')}
+                    {token.expires_at ? date(token.expires_at) : t('apiTokens.never')}
                     {expired && (
                       <Chip
                         label={t('apiTokens.expired')}
@@ -84,7 +84,7 @@ export default function APITokensTable({
                     )}
                   </TableCell>
                   <TableCell>
-                    {token.lastUsedAt ? date(token.lastUsedAt) : t('apiTokens.neverUsed')}
+                    {token.last_used_at ? date(token.last_used_at) : t('apiTokens.neverUsed')}
                   </TableCell>
                   <TableCell align="right">
                     <Tooltip title={t('apiTokens.revoke')}>

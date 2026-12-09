@@ -12,10 +12,12 @@ import (
 	"github.com/google/uuid"
 
 	"nilswitt.dev/tmd-address/internal/store"
+	"nilswitt.dev/tmd-kit/tokens/apitoken"
 )
 
 // TestAPITokenFlow creates an API token as an OIDC user, uses it, and revokes
-// it, through the full handler against a real database.
+// it, and issues a service account's token as an admin, through the full
+// handler and tmd-kit's token routes against a real database.
 func TestAPITokenFlow(t *testing.T) {
 	t.Parallel()
 
@@ -37,11 +39,13 @@ func TestAPITokenFlow(t *testing.T) {
 
 	provider, oidc := newTestOIDC(t)
 
-	handler := NewHandler(Config{OIDC: oidc}, store.NewStreetStore(db), nil, nil, nil, store.NewAPITokenStore(db))
+	handler := NewHandler(Config{OIDC: oidc, AdminGroup: adminGroup}, store.NewStreetStore(db), nil, nil, nil, apitoken.New(db, "address", nil))
 
 	claims := provider.Claims()
 	claims[subClaim] = "flow-" + uuid.NewString()
 	userJWT := provider.Token(t, claims)
+	claims[groupsClaim] = []string{adminGroup}
+	adminJWT := provider.Token(t, claims)
 
 	do := func(method, path, bearer, body string) *httptest.ResponseRecorder {
 		t.Helper()
@@ -71,9 +75,16 @@ func TestAPITokenFlow(t *testing.T) {
 	rec := do(http.MethodPost, "/api/tokens", userJWT, `{"name":"flow test"}`)
 	expect(rec, http.StatusCreated, "create")
 
-	var created createdAPIToken
+	var created struct {
+		ID    string `json:"id"`
+		Token string `json:"token"`
+	}
 	if err := json.NewDecoder(rec.Body).Decode(&created); err != nil {
 		t.Fatal(err)
+	}
+
+	if !strings.HasPrefix(created.Token, "tmd_address_api_") {
+		t.Fatalf("created token %q, want a tmd_address_api_ token", created.Token)
 	}
 
 	expect(do(http.MethodGet, "/api/streets", created.Token, ""), http.StatusOK, "use token")
@@ -87,6 +98,10 @@ func TestAPITokenFlow(t *testing.T) {
 		t.Fatal("list response contains the token secret")
 	}
 
-	expect(do(http.MethodDelete, "/api/tokens/"+created.ID.String(), userJWT, ""), http.StatusNoContent, "revoke")
+	expect(do(http.MethodDelete, "/api/tokens/"+created.ID, userJWT, ""), http.StatusNoContent, "revoke")
 	expect(do(http.MethodGet, "/api/streets", created.Token, ""), http.StatusUnauthorized, "use revoked token")
+
+	service := "/api/service-accounts/flow-" + strings.ToLower(uuid.NewString()[:8]) + "/tokens"
+	expect(do(http.MethodPost, service, userJWT, `{"name":"x"}`), http.StatusForbidden, "service token as a user")
+	expect(do(http.MethodPost, service, adminJWT, `{"name":"x"}`), http.StatusCreated, "service token as an admin")
 }

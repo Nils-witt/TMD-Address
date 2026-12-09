@@ -32,8 +32,10 @@ headers, WebSockets, body sizes, rate limiting, mTLS), see
   one JSON document keyed by natural keys, to move data between instances.
 - **Authentication**: OIDC access tokens for writes, read-only access for the
   tokens of other applications (`OIDC_READONLY_ISSUER_URLS`) and for clients
-  an mTLS proxy names (`PROXY_AUTH_HEADER`), and personal API tokens (`asv_…`)
-  for scripts.
+  an mTLS proxy names (`PROXY_AUTH_HEADER`), and static API tokens
+  (`tmd_address_api_…`, tmd-kit's, the same as in the other TMD services) for
+  scripts and service accounts. The tokens of a user the API's directory sync
+  disables are revoked over RabbitMQ.
 - **OIDC back-channel logout**, shared with the other TMD services over
   RabbitMQ.
 - **Service discovery** over RabbitMQ: announces itself and hands the tile
@@ -52,7 +54,7 @@ headers, WebSockets, body sizes, rate limiting, mTLS), see
 
 Clients in the TMD stack: the SPA (read-only, with its users' tokens) and the
 tile server (with a service token from service discovery, or
-`ADDRESS_SERVER_TOKEN`).
+`ADDRESS_TOKEN`).
 
 ## Quick start
 
@@ -107,7 +109,7 @@ server takes no command-line arguments other than `healthcheck`.
 | `CORS_ALLOWED_ORIGIN` | `*` | Browser origins allowed to call the API; list them for credentialed (client certificate) requests |
 | `PROXY_AUTH_HEADER` | empty (off) | Header in which an mTLS proxy names a verified client; such requests are read-only. Requires `TRUSTED_PROXIES` |
 | `TRUSTED_PROXIES` | empty | IPs/CIDRs of proxies whose `PROXY_AUTH_HEADER` is accepted |
-| `AMQP_URL` | empty (off) | RabbitMQ for shared logouts and service discovery |
+| `AMQP_URL` | empty (off) | RabbitMQ for shared logouts, service discovery and revoking the tokens of disabled users |
 | `AMQP_LOGOUT_EXCHANGE` | `oidc.logout` | Fanout exchange of the logouts; the same in every service |
 | `AMQP_LOGOUT_QUEUE` | `oidc.logout.address` | This service's durable queue |
 | `SERVICE_DISCOVERY_SECRET` | empty (off) | Secret shared by the TMD services, at least 32 bytes |
@@ -116,7 +118,7 @@ server takes no command-line arguments other than `healthcheck`.
 | `SERVICE_TOKEN_TTL` | `168h` | Lifetime of those tokens |
 | `SERVICE_ANNOUNCE_INTERVAL` | `1m` | How often tmd-address announces itself |
 | `COLLECTORS_DIR` | a `collectors` folder next to the binary (`/collectors` in the image) | Folder of the collector executables |
-| `COLLECTOR_ADMIN_GROUP` | empty (nobody) | `groups` claim value whose members manage collectors |
+| `COLLECTOR_ADMIN_GROUP` | empty (nobody) | `groups` claim value whose members manage collectors and the API tokens of service accounts |
 | `COLLECTOR_TIMEOUT` | `10m` | A collector run is killed after this long |
 | `COLLECTOR_GEO_MAX_DISTANCE_M` | `100` | Geo objects without an address are attached to the nearest house number within this distance; `0` disables |
 | `COLLECTOR_RUN_HISTORY` | `50` | Runs kept per collector |
@@ -176,6 +178,11 @@ The schema is managed by [goose](https://github.com/pressly/goose) migrations, a
 time, under an advisory lock). The first migration is a baseline that takes over the schema the GORM releases built: it
 creates only what is missing. Upgrade a database to the last GORM release first. Those releases refused to start on
 duplicate house numbers, street external IDs or geo object names and listed them; the baseline no longer checks.
+
+The API tokens move to tmd-kit's format (`tmd_address_api_…`): the upgrade drops the `asv_` tokens, which stop working.
+Users issue new ones in the UI. A service that holds one in its configuration (the tile server's `ADDRESS_TOKEN`)
+needs a new one too, from a user or as a service account's token (`POST /api/service-accounts/<name>/tokens`, for
+members of `COLLECTOR_ADMIN_GROUP`). Tokens handed out by service discovery are renewed on their own.
 
 ## Releasing
 

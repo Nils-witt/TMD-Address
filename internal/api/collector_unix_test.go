@@ -17,6 +17,7 @@ import (
 	"nilswitt.dev/tmd-address/internal/collector"
 	"nilswitt.dev/tmd-address/internal/store"
 	"nilswitt.dev/tmd-address/internal/store/storetest"
+	"nilswitt.dev/tmd-kit/tokens/apitoken"
 )
 
 // demoCollector describes a required street setting and a secret token,
@@ -71,7 +72,7 @@ func newCollectorAPIFixture(t *testing.T) collectorAPIFixture {
 	handler := NewHandler(Config{
 		OIDC:       oidc,
 		Collectors: CollectorConfig{Runner: runner, Store: cs, AdminGroup: adminGroup},
-	}, store.NewStreetStore(db), nil, nil, nil, store.NewAPITokenStore(db))
+	}, store.NewStreetStore(db), nil, nil, nil, apitoken.New(db, "address", nil))
 
 	sign := func(groups ...string) string {
 		claims := accessClaims(provider)

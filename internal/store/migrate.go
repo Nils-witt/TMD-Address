@@ -11,13 +11,16 @@ import (
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
 	"github.com/pressly/goose/v3/lock"
+
+	"nilswitt.dev/tmd-kit/tokens"
 )
 
 //go:embed migrations/*.sql
 var migrations embed.FS
 
-// Migrate applies the pending migrations of migrations/. It is safe to run
-// on each startup. goose holds a PostgreSQL advisory lock while it migrates,
+// Migrate applies the pending migrations of migrations/, then tmd-kit's
+// token tables (tokens.Migrate), which 00002 dropped the old one for. It is
+// safe to run on each startup. goose holds a PostgreSQL advisory lock while it migrates,
 // so instances (and test binaries) starting together apply them one after
 // the other.
 func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
@@ -31,6 +34,10 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 
 	if _, err := provider.Up(ctx); err != nil {
 		return fmt.Errorf("apply migrations: %w", err)
+	}
+
+	if err := tokens.Migrate(ctx, pool); err != nil {
+		return fmt.Errorf("apply token migrations: %w", err)
 	}
 
 	return nil

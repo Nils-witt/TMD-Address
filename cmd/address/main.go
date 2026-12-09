@@ -24,11 +24,16 @@ import (
 	"nilswitt.dev/tmd-kit/health"
 	"nilswitt.dev/tmd-kit/logging"
 	"nilswitt.dev/tmd-kit/oidcauth"
+	"nilswitt.dev/tmd-kit/tokens/apitoken"
 )
 
 // shutdownTimeout bounds how long requests in flight may finish after
 // SIGTERM.
 const shutdownTimeout = 15 * time.Second
+
+// tokenService names tmd-address in its static API tokens
+// ("tmd_address_api_…").
+const tokenService = "address"
 
 func main() {
 	if len(os.Args) > 1 {
@@ -119,7 +124,11 @@ func run(cfg *config.Config) error {
 		return err
 	}
 
-	if err := startDiscovery(ctx, db, cfg.Discovery, cfg.Logout.AMQPURL, build, instance); err != nil {
+	apiTokens := apitoken.New(db, tokenService, slog.Default())
+
+	startUserEvents(ctx, cfg.Logout.AMQPURL, db, instance)
+
+	if err := startDiscovery(ctx, apiTokens, cfg.Discovery, cfg.Logout.AMQPURL, build, instance); err != nil {
 		return err
 	}
 
@@ -135,6 +144,7 @@ func run(cfg *config.Config) error {
 			UI:                ui,
 			UIConfig:          uiConfig(build, cfg.OIDC),
 			Collectors:        collectors,
+			AdminGroup:        cfg.Collectors.AdminGroup,
 			Build:             build,
 			Ready:             ready,
 			Status:            health.NewStatus(build, instance),
@@ -145,7 +155,7 @@ func run(cfg *config.Config) error {
 		store.NewHouseNumberStore(db),
 		store.NewGeoObjectStore(db),
 		store.NewBulkStore(db),
-		store.NewAPITokenStore(db),
+		apiTokens,
 	)
 
 	server := &http.Server{

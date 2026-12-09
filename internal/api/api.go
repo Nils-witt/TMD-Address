@@ -11,12 +11,14 @@ import (
 	"nilswitt.dev/tmd-address/internal/store"
 	"nilswitt.dev/tmd-kit/buildinfo"
 	"nilswitt.dev/tmd-kit/health"
+	"nilswitt.dev/tmd-kit/tokens/apitoken"
+	"nilswitt.dev/tmd-kit/tokens/tokenhttp"
 )
 
 // Config holds the settings NewHandler needs besides the stores.
 type Config struct {
 	// OIDC verifies bearer tokens issued by an OpenID Connect provider. API
-	// tokens are checked against the APITokenStore passed to NewHandler.
+	// tokens are checked against the apitoken.Service passed to NewHandler.
 	OIDC TokenVerifier
 	// ProxyAuth authenticates the clients a trusted reverse proxy names,
 	// read-only.
@@ -35,6 +37,9 @@ type Config struct {
 	UIConfig UIConfig
 	// Collectors wires the collector routes, which need the admin group.
 	Collectors CollectorConfig
+	// AdminGroup is the group whose members manage the tokens of service
+	// accounts (tmd-kit tokenhttp). Empty lets nobody.
+	AdminGroup string
 	// Build is served at GET /api/version.
 	Build buildinfo.Info
 	// Ready and Status serve GET /ready and GET /api/status (tmd-kit
@@ -61,7 +66,7 @@ func NewHandler(
 	houseNumbers *store.HouseNumberStore,
 	geoObjects *store.GeoObjectStore,
 	bulk *store.BulkStore,
-	tokens *store.APITokenStore,
+	apiTokens *apitoken.Service,
 ) http.Handler {
 	engine := newEngine()
 	engine.Use(loggingMiddleware, corsMiddleware(cfg.CORSAllowedOrigin))
@@ -86,11 +91,11 @@ func NewHandler(
 		engine.POST("/auth/backchannel-logout", handleBackchannelLogout(cfg.Logouts))
 	}
 
-	// A nil *APITokenStore must become a nil interface, not a non-nil one
-	// wrapping a nil pointer.
+	// A nil *apitoken.Service must become a nil interface, not a non-nil
+	// one wrapping a nil pointer.
 	var tokenAuth apiTokenAuthenticator
-	if tokens != nil {
-		tokenAuth = tokens
+	if apiTokens != nil {
+		tokenAuth = apiTokens
 	}
 
 	authed := engine.Group("",
@@ -105,7 +110,10 @@ func NewHandler(
 	registerReverseRoutes(authed, houseNumbers, geoObjects)
 	registerAddressSearchRoutes(authed, houseNumbers)
 	registerBulkRoutes(authed, bulk)
-	registerAPITokenRoutes(authed, tokens)
+
+	if apiTokens != nil {
+		tokenhttp.Register(authed, tokenhttp.Options{APITokens: apiTokens, AdminGroup: cfg.AdminGroup})
+	}
 
 	if cfg.Suggest != nil {
 		registerSuggestRoutes(authed, cfg.Suggest, houseNumbers, geoObjects)

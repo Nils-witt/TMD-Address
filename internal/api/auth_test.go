@@ -9,7 +9,6 @@ import (
 	"encoding/pem"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 	"time"
 
@@ -17,25 +16,26 @@ import (
 	"github.com/go-jose/go-jose/v4"
 	"github.com/google/uuid"
 
-	"nilswitt.dev/tmd-address/internal/store"
+	kitauth "nilswitt.dev/tmd-kit/auth"
 	"nilswitt.dev/tmd-kit/oidcauth"
 	"nilswitt.dev/tmd-kit/oidcauth/oidctest"
+	"nilswitt.dev/tmd-kit/tokens"
 )
 
-// fakeAPITokens authenticates the secrets it holds as keys.
-type fakeAPITokens map[string]store.APIToken
+// fakeAPITokens authenticates the tokens it holds as keys.
+type fakeAPITokens map[string]tokens.Token
 
-func (f fakeAPITokens) Authenticate(_ context.Context, secret string) (store.APIToken, error) {
-	t, ok := f[secret]
+func (f fakeAPITokens) Authenticate(_ context.Context, raw string) (tokens.Token, error) {
+	t, ok := f[raw]
 	if !ok {
-		return store.APIToken{}, store.ErrInvalidAPIToken
+		return tokens.Token{}, tokens.ErrUnauthenticated
 	}
 
 	return t, nil
 }
 
 const (
-	testAPIToken = store.APITokenPrefix + "test-secret"
+	testAPIToken = "tmd_address_api_test-secret" //nolint:gosec // G101: a made-up token
 	testAudience = "address-serv"
 	testClientID = "address-ui"
 	testSubject  = "user-1"
@@ -89,9 +89,9 @@ func TestAuthMiddleware(t *testing.T) {
 
 	provider, oidc := newTestOIDC(t)
 
-	tokens := fakeAPITokens{testAPIToken: {ID: uuid.New(), OwnerSub: testSubject, OwnerName: "User One"}}
+	apiTokens := fakeAPITokens{testAPIToken: {ID: uuid.NewString(), Owner: testSubject, OwnerKind: tokens.OwnerUser}}
 
-	handler := serveGin(authMiddleware(oidc, tokens, nil), func(c *gin.Context) {
+	handler := serveGin(authMiddleware(oidc, apiTokens, nil), func(c *gin.Context) {
 		p, _ := principalFrom(c.Request.Context())
 		writeJSON(c, http.StatusOK, map[string]any{subClaim: p.Subject})
 	})
@@ -130,7 +130,9 @@ func TestAuthMiddleware(t *testing.T) {
 		{"hmac signed with public key", signHMAC(pubPEM, accessClaims(provider)), http.StatusUnauthorized},
 		{"garbage", "not-a-jwt", http.StatusUnauthorized},
 		{"api token valid", testAPIToken, http.StatusOK},
-		{"api token unknown", store.APITokenPrefix + "unknown", http.StatusUnauthorized},
+		{"api token unknown", "tmd_address_api_unknown", http.StatusUnauthorized},
+		{"api token of another service", "tmd_tiles_api_test-secret", http.StatusUnauthorized},
+		{"api token of before tmd-kit", "asv_test-secret", http.StatusUnauthorized},
 	}
 
 	for _, tt := range tests {
@@ -161,72 +163,42 @@ func TestAuthMiddleware(t *testing.T) {
 	}
 }
 
-func TestRequireTokenOwner(t *testing.T) {
+func TestPrincipalKit(t *testing.T) {
 	t.Parallel()
 
-	tokenID := uuid.New()
+	expires := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+	token := tokens.Token{ID: "t1", Owner: "service:tiles", OwnerKind: tokens.OwnerService, ExpiresAt: &expires}
+	user := oidcauth.Principal{Subject: testSubject, ExpiresAt: expires}
+	readOnly := oidcauth.Principal{Subject: testSubject, ReadOnly: true}
 
 	tests := []struct {
-		name      string
-		principal *principal
-		want      int
+		name       string
+		p          principal
+		wantOK     bool
+		wantMethod kitauth.Method
+		wantOIDC   bool
 	}{
-		{"oidc user", &principal{Subject: testSubject}, http.StatusOK},
-		{"api token", &principal{Subject: testSubject, APITokenID: &tokenID}, http.StatusForbidden},
-		{"oidc without subject", &principal{}, http.StatusForbidden},
-		{"unauthenticated", nil, http.StatusForbidden},
+		{"oidc user", principal{Subject: testSubject, OIDC: &user}, true, kitauth.MethodOIDC, true},
+		{"read-only oidc", principal{Subject: testSubject, OIDC: &readOnly, ReadOnly: true}, true, kitauth.MethodOIDC, false},
+		{"api token", principal{Subject: token.Owner, APIToken: &token}, true, kitauth.MethodAPIToken, false},
+		{"proxy client", principal{Subject: "client", ReadOnly: true}, false, "", false},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			ctx := t.Context()
-			if tt.principal != nil {
-				ctx = context.WithValue(ctx, principalContextKey, *tt.principal)
+			kp, ok := tt.p.kit()
+			if ok != tt.wantOK || kp.Method != tt.wantMethod || kp.IsOIDC() != tt.wantOIDC {
+				t.Fatalf("kit() = %+v, %v; want method %q, ok %v, IsOIDC %v", kp, ok, tt.wantMethod, tt.wantOK, tt.wantOIDC)
 			}
 
-			req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/tokens", nil)
-			rec := httptest.NewRecorder()
-
-			serveGin(func(c *gin.Context) {
-				if _, ok := requireTokenOwner(c); ok {
-					c.Status(http.StatusOK)
-				}
-			}).ServeHTTP(rec, req)
-
-			if rec.Code != tt.want {
-				t.Fatalf("status = %d, want %d", rec.Code, tt.want)
+			if ok && kp.Subject != tt.p.Subject {
+				t.Errorf("kit() subject = %q, want %q", kp.Subject, tt.p.Subject)
 			}
-		})
-	}
-}
 
-func TestCreateAPITokenRequestValidate(t *testing.T) {
-	t.Parallel()
-
-	now := time.Now()
-	past := now.Add(-time.Hour)
-	future := now.Add(time.Hour)
-
-	tests := []struct {
-		name    string
-		req     createAPITokenRequest
-		wantErr bool
-	}{
-		{"name only", createAPITokenRequest{Name: " ci "}, false},
-		{"future expiry", createAPITokenRequest{Name: "ci", ExpiresAt: &future}, false},
-		{"blank name", createAPITokenRequest{Name: "  "}, true},
-		{"long name", createAPITokenRequest{Name: strings.Repeat("x", maxAPITokenNameLen+1)}, true},
-		{"past expiry", createAPITokenRequest{Name: "ci", ExpiresAt: &past}, true},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			if err := tt.req.validate(now); (err != nil) != tt.wantErr {
-				t.Fatalf("validate() = %v, wantErr %v", err, tt.wantErr)
+			if tt.wantMethod == kitauth.MethodAPIToken && (!kp.ExpiresAt.Equal(expires) || kp.TokenID != token.ID) {
+				t.Errorf("kit() = %+v, want token %q expiring %v", kp, token.ID, expires)
 			}
 		})
 	}

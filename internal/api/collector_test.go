@@ -9,9 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/google/uuid"
-
 	"nilswitt.dev/tmd-kit/oidcauth"
+	"nilswitt.dev/tmd-kit/tokens"
 )
 
 // adminGroup is the group the tests let manage collectors.
@@ -20,7 +19,6 @@ const adminGroup = "collector-admins"
 func TestRequireAdminGroup(t *testing.T) {
 	t.Parallel()
 
-	tokenID := uuid.New()
 	member := principal{OIDC: &oidcauth.Principal{Groups: []string{adminGroup}}}
 
 	tests := []struct {
@@ -33,7 +31,7 @@ func TestRequireAdminGroup(t *testing.T) {
 		{name: "member", group: adminGroup, p: member, wantCode: http.StatusOK},
 		{name: "not configured", p: member, wantCode: http.StatusForbidden, wantBody: "set COLLECTOR_ADMIN_GROUP"},
 		{name: "not a member", group: adminGroup, p: principal{OIDC: &oidcauth.Principal{Groups: []string{"users"}}}, wantCode: http.StatusForbidden, wantBody: "membership in the group"},
-		{name: "API token", group: adminGroup, p: principal{APITokenID: &tokenID}, wantCode: http.StatusForbidden, wantBody: "API tokens"},
+		{name: "API token", group: adminGroup, p: principal{APIToken: &tokens.Token{ID: "t1"}}, wantCode: http.StatusForbidden, wantBody: "API tokens"},
 	}
 
 	for _, tt := range tests {

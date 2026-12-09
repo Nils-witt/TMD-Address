@@ -45,7 +45,7 @@ function TokenForm({
     setError(null);
     setSubmitting(true);
     try {
-      await onSubmit({ name: name.trim(), expiresAt: expiresAt(expiryDays) });
+      await onSubmit({ name: name.trim(), expires_at: expiresAt(expiryDays) });
     } catch (err) {
       setError(errorMessage(err));
       setSubmitting(false);

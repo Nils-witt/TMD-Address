@@ -63,12 +63,14 @@ export interface ApiClientOptions {
   onSessionExpired?: () => void;
 }
 
-/** The API answers errors as `{"error": "..."}`; fall back to the raw text. */
+/** The API answers errors as `{"error": "..."}`, the token routes (tmd-kit)
+ * as RFC 9457 problems with a `detail`; fall back to the raw text. */
 async function errorText(res: Response): Promise<string> {
   const text = await res.text();
   try {
-    const body = JSON.parse(text) as { error?: unknown };
+    const body = JSON.parse(text) as { error?: unknown; detail?: unknown };
     if (typeof body.error === 'string' && body.error) return body.error;
+    if (typeof body.detail === 'string' && body.detail) return body.detail;
   } catch {
     // Not JSON; use the text as is.
   }
@@ -277,8 +279,9 @@ export class ApiClient {
 
   // ---- API tokens --------------------------------------------------------
 
-  listAPITokens(): Promise<APIToken[]> {
-    return this.getJson('/api/tokens');
+  async listAPITokens(): Promise<APIToken[]> {
+    const { tokens } = await this.getJson<{ tokens: APIToken[] }>('/api/tokens');
+    return tokens;
   }
 
   /** The returned secret can't be fetched again. */

@@ -1545,9 +1545,11 @@ paths:
     get:
       summary: List your API tokens
       description: >-
-        Lists the API tokens owned by the signed-in user, newest first. The
-        secrets are never returned again after creation. Requires an OIDC
-        token; API tokens can't manage API tokens.
+        The caller's own active (not revoked, not expired) API tokens, newest
+        first, without the tokens themselves. Like every token route
+        (tmd-kit's, the same in every TMD service), it needs a sign-in with
+        the OpenID provider: an API token or a read-only issuer's access
+        token is refused with 403, so a leaked token can't mint more.
       operationId: listAPITokens
       tags: [api-tokens]
       responses:
@@ -1556,28 +1558,17 @@ paths:
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  $ref: "#/components/schemas/APIToken"
+                $ref: "#/components/schemas/APITokenList"
         "401":
-          description: Missing or invalid bearer token
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
+          $ref: "#/components/responses/Unauthorized"
         "403":
-          description: The request was authenticated with an API token, or the OIDC token has no subject
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-
+          $ref: "#/components/responses/KitProblem"
     post:
       summary: Create an API token
       description: >-
-        Creates an API token owned by the signed-in user. The response is the
-        only time the secret is shown. Requires an OIDC token; API tokens
-        can't manage API tokens.
+        Issues the caller a token (`tmd_address_api_…`) that authenticates as
+        them. The response is the only time the token is shown; the server
+        keeps just its hash.
       operationId: createAPIToken
       tags: [api-tokens]
       requestBody:
@@ -1588,70 +1579,113 @@ paths:
               $ref: "#/components/schemas/APITokenInput"
       responses:
         "201":
-          description: The created token, including its secret
+          description: The created token, including the token itself
+          headers:
+            Location:
+              schema:
+                type: string
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/CreatedAPIToken"
         "400":
-          description: Invalid request body
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
+          $ref: "#/components/responses/KitProblem"
         "401":
-          description: Missing or invalid bearer token
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
+          $ref: "#/components/responses/Unauthorized"
         "403":
-          description: The request was authenticated with an API token, or the OIDC token has no subject
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
+          $ref: "#/components/responses/KitProblem"
 
   /api/tokens/{id}:
     parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
-          format: uuid
+      - $ref: "#/components/parameters/TokenID"
     delete:
-      summary: Revoke an API token
-      description: Deletes one of the signed-in user's API tokens; it stops working immediately.
+      summary: Revoke one of your API tokens
+      description: It stops working at once.
       operationId: deleteAPIToken
       tags: [api-tokens]
       responses:
         "204":
           description: Token revoked
-        "400":
-          description: Invalid ID
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
         "401":
-          description: Missing or invalid bearer token
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
+          $ref: "#/components/responses/Unauthorized"
         "403":
-          description: The request was authenticated with an API token, or the OIDC token has no subject
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
+          $ref: "#/components/responses/KitProblem"
         "404":
-          description: No API token with this ID belongs to the user
+          $ref: "#/components/responses/KitProblem"
+
+  /api/service-accounts/{name}/tokens:
+    parameters:
+      - $ref: "#/components/parameters/ServiceAccountName"
+    get:
+      summary: List a service account's API tokens
+      description: >-
+        For members of the admin group (COLLECTOR_ADMIN_GROUP, from the
+        access token's groups claim) only. A service account
+        (`service:<name>`) is another service or script; its tokens can do
+        what a user's can. The tokens service discovery hands out are listed
+        here too, named `auto:<instance>`.
+      operationId: listServiceAccountTokens
+      tags: [api-tokens]
+      responses:
+        "200":
+          description: The service account's API tokens
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Error"
+                $ref: "#/components/schemas/APITokenList"
+        "400":
+          $ref: "#/components/responses/KitProblem"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/KitProblem"
+    post:
+      summary: Create an API token for a service account
+      description: For members of the admin group only. The token is shown only in this response.
+      operationId: createServiceAccountToken
+      tags: [api-tokens]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/APITokenInput"
+      responses:
+        "201":
+          description: The created token, including the token itself
+          headers:
+            Location:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreatedAPIToken"
+        "400":
+          $ref: "#/components/responses/KitProblem"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/KitProblem"
+
+  /api/service-accounts/{name}/tokens/{id}:
+    parameters:
+      - $ref: "#/components/parameters/ServiceAccountName"
+      - $ref: "#/components/parameters/TokenID"
+    delete:
+      summary: Revoke a service account's API token
+      description: For members of the admin group only. It stops working at once.
+      operationId: deleteServiceAccountToken
+      tags: [api-tokens]
+      responses:
+        "204":
+          description: Token revoked
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/KitProblem"
+        "404":
+          $ref: "#/components/responses/KitProblem"
 
   /api/collectors:
     get:
@@ -2041,6 +2075,21 @@ paths:
 
 components:
   parameters:
+    TokenID:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    ServiceAccountName:
+      name: name
+      in: path
+      required: true
+      description: The service account, without `service:`.
+      schema:
+        type: string
+        pattern: "^[a-z][a-z0-9-]{0,62}$"
     CollectorID:
       name: id
       in: path
@@ -2075,6 +2124,16 @@ components:
         format: uuid
 
   responses:
+    KitProblem:
+      description: >-
+        Refused by tmd-kit's token routes: 400 for an invalid request, 403
+        without a sign-in with the OpenID provider (or, on the service
+        account routes, outside the admin group), 404 for a token that isn't
+        the owner's
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
     Unauthorized:
       description: Missing or invalid bearer token
       content:
@@ -2103,8 +2162,9 @@ components:
       description: >-
         Send as `Authorization: Bearer <token>`. The token is either a JWT
         issued by the configured OpenID Connect provider, checked against the
-        provider's JWKS, issuer and audience, or an API token (starting with
-        `asv_`) created at /api/tokens.
+        provider's JWKS, issuer and audience, or an API token
+        (`tmd_address_api_…`) created at /api/tokens. The `asv_` tokens of
+        before tmd-kit no longer work.
 
         A JWT issued by one of OIDC_READONLY_ISSUER_URLS, whatever its
         audience, is read-only: it may only GET /healthz and the address lookups
@@ -2622,13 +2682,13 @@ components:
     APITokenInput:
       type: object
       required: [name]
+      additionalProperties: false
       properties:
         name:
           type: string
-          maxLength: 100
-          description: What the token is for, to recognise it later
+          maxLength: 200
           example: import script
-        expiresAt:
+        expires_at:
           type: string
           format: date-time
           nullable: true
@@ -2637,7 +2697,8 @@ components:
 
     APIToken:
       type: object
-      required: [id, name, prefix, createdAt, expiresAt, lastUsedAt]
+      description: A static token as tmd-kit's token routes describe it.
+      required: [id, name, owner, owner_kind, hint, created_by, created_at, expires_at, last_used_at]
       properties:
         id:
           type: string
@@ -2646,22 +2707,40 @@ components:
         name:
           type: string
           example: import script
-        prefix:
+        owner:
           type: string
-          description: The first characters of the secret, to tell tokens apart
-          example: asv_Xk3v9QaZ
-        createdAt:
+          description: The owner's OIDC subject, or `service:<name>` for a service account.
+        owner_kind:
+          type: string
+          enum: [user, service]
+        hint:
+          type: string
+          description: The token's prefix and last characters, to tell tokens apart.
+          example: "tmd_address_api_…a1B2"
+        created_by:
+          type: string
+          description: The OIDC subject of who issued the token, or `servicebus` for service discovery.
+        created_at:
           type: string
           format: date-time
-        expiresAt:
+        expires_at:
           type: string
           format: date-time
           nullable: true
-        lastUsedAt:
+        last_used_at:
           type: string
           format: date-time
           nullable: true
           description: Approximate (recorded at most once a minute)
+
+    APITokenList:
+      type: object
+      required: [tokens]
+      properties:
+        tokens:
+          type: array
+          items:
+            $ref: "#/components/schemas/APIToken"
 
     CreatedAPIToken:
       allOf:
@@ -2671,8 +2750,7 @@ components:
           properties:
             token:
               type: string
-              description: The secret. Shown only in this response.
-              example: asv_Xk3v9QaZ7m2b0VqYw1sN4eLr8tHcJpGdUfKiAoBxE5y
+              description: The bearer token. Shown only in this response.
 
     UIConfig:
       type: object

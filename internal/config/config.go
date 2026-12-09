@@ -158,8 +158,8 @@ type Collectors struct {
 	// Dir empty is a collectors folder next to the binary, which cmd/address
 	// resolves.
 	Dir string `env:"COLLECTORS_DIR"`
-	// AdminGroup is the groups claim value whose members manage collectors;
-	// empty means nobody.
+	// AdminGroup is the groups claim value whose members manage collectors
+	// and the API tokens of service accounts; empty means nobody.
 	AdminGroup string        `env:"COLLECTOR_ADMIN_GROUP"`
 	Timeout    time.Duration `env:"COLLECTOR_TIMEOUT"    envDefault:"10m"`
 	// GeoMaxDistanceMeters bounds the nearest-house-number fallback for geo
