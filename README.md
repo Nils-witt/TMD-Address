@@ -148,7 +148,7 @@ cd frontend && npm ci && npm run dev   # proxies /api, /ui-config, /docs, /healt
 The UI is described in [`frontend/README.md`](frontend/README.md).
 
 Store and API integration tests need a throwaway PostgreSQL and run only with
-`TEST_DATABASE_URL` set; they wipe that database.
+`TEST_DATABASE_URL` set; they wipe that database. CI runs them against a PostgreSQL 17 service.
 
 ### Pre-commit hook
 
