@@ -5,7 +5,6 @@ package collectors_test
 import (
 	"encoding/json"
 	"errors"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -14,6 +13,7 @@ import (
 	"nilswitt.dev/tmd-address/internal/domain"
 
 	"nilswitt.dev/tmd-address/internal/infrastructure/collectorexec"
+	"nilswitt.dev/tmd-address/internal/infrastructure/collectorexec/collectorexectest"
 	"nilswitt.dev/tmd-address/internal/infrastructure/postgres"
 	"nilswitt.dev/tmd-address/internal/infrastructure/postgres/postgrestest"
 	"nilswitt.dev/tmd-address/internal/usecase/collectors"
@@ -40,10 +40,7 @@ func writeScript(t *testing.T, dir, name, body string) string {
 	t.Helper()
 
 	path := filepath.Join(dir, name)
-	//nolint:gosec // a collector script has to be executable
-	if err := os.WriteFile(path, []byte("#!/bin/sh\n"+body), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	collectorexectest.WriteExecutable(t, path, "#!/bin/sh\n"+body)
 
 	return path
 }

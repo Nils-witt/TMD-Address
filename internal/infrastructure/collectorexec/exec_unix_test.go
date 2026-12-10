@@ -12,6 +12,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"nilswitt.dev/tmd-address/internal/infrastructure/collectorexec/collectorexectest"
 )
 
 // writeScript writes an executable shell script and returns its path.
@@ -19,10 +21,7 @@ func writeScript(t *testing.T, dir, name, body string) string {
 	t.Helper()
 
 	path := filepath.Join(dir, name)
-	//nolint:gosec // a collector script has to be executable
-	if err := os.WriteFile(path, []byte("#!/bin/sh\n"+body), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	collectorexectest.WriteExecutable(t, path, "#!/bin/sh\n"+body)
 
 	return path
 }

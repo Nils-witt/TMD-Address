@@ -5,7 +5,6 @@ package http
 import (
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -17,6 +16,7 @@ import (
 	"github.com/coder/websocket/wsjson"
 
 	"nilswitt.dev/tmd-address/internal/infrastructure/collectorexec"
+	"nilswitt.dev/tmd-address/internal/infrastructure/collectorexec/collectorexectest"
 	"nilswitt.dev/tmd-address/internal/infrastructure/postgres"
 	"nilswitt.dev/tmd-address/internal/infrastructure/postgres/postgrestest"
 	collectors "nilswitt.dev/tmd-address/internal/usecase/collectors"
@@ -58,10 +58,7 @@ func newCollectorAPIFixture(t *testing.T) collectorAPIFixture {
 
 	dir := t.TempDir()
 	for name, script := range map[string]string{"demo.sh": demoCollector, "slow": slowCollector} {
-		//nolint:gosec // a collector has to be executable
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(script), 0o700); err != nil {
-			t.Fatal(err)
-		}
+		collectorexectest.WriteExecutable(t, filepath.Join(dir, name), script)
 	}
 
 	provider, oidc := newTestOIDC(t)
