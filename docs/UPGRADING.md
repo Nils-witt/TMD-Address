@@ -1,13 +1,13 @@
 # Upgrading from address-serv
 
 `tmd-address` is address-serv after the TMD unification: the same service, with the runtime interface,
-configuration, schema management and tokens of the other TMD services. Upgrading from the last address-serv release
-(the last one whose schema GORM built) changes everything below in one release. Read it all before starting the new
+configuration, schema management and tokens of the other TMD services. Upgrading from v1.0.0, the last address-serv
+release (the last one whose schema GORM built), to v2.0.0 changes everything below in one release. Read it all before starting the new
 image: the variables, the tokens and the probes must change in the same maintenance window.
 
 ## Checklist
 
-1. **The database must have run the last GORM release** ([Versioned migrations](#versioned-migrations)).
+1. **The database must have run v1.0.0, the last GORM release** ([Versioned migrations](#versioned-migrations)).
 2. **Rename environment variables**, and set `OIDC_CLIENT_ID` ([Environment variables](#environment-variables)).
 3. **Move probes from `/healthz` to `/health`** and run the binary as `/address`
    ([Binary and health check](#binary-and-health-check)).
@@ -52,9 +52,9 @@ The server takes no command-line arguments other than `healthcheck`.
 
 The schema is managed by [goose](https://github.com/pressly/goose) migrations, applied on every start (one instance
 at a time, under an advisory lock). The first migration is a baseline that takes over the schema the GORM releases
-built: it creates only what is missing. Upgrade a database to the last GORM release first. Those releases refused to
-start on duplicate house numbers, street external IDs or geo object names and listed them; the baseline no longer
-checks.
+built: it creates only what is missing. Start v1.0.0 (`ghcr.io/nils-witt/tmd-address:1.0.0`), the last GORM release,
+once against a database before upgrading it. The GORM releases refused to start on duplicate house numbers, street
+external IDs or geo object names and listed them; the baseline no longer checks.
 
 ## Tokens
 
