@@ -16,6 +16,23 @@ jobs:
   test:
     name: Test
     runs-on: ubuntu-latest
+    # The database tests run against this throwaway PostgreSQL; the image
+    # ships cube and earthdistance, which the baseline migration creates.
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: app
+          POSTGRES_PASSWORD: app
+          POSTGRES_DB: app_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U app"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgres://app:app@localhost:5432/app_test?sslmode=disable
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -30,7 +47,6 @@ jobs:
       - run: go mod verify
       - run: go mod tidy -diff
       - run: go build ./...
-      # The DB tests skip without TEST_DATABASE_URL.
       - run: go test -race -shuffle=on ./...
 
   lint:

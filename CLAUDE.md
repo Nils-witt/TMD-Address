@@ -100,7 +100,7 @@ Run `make hooks` once per clone: the pre-commit hook in `.githooks/` checks hygi
   TEST_DATABASE_URL=... go test -run '^$' -bench . -benchmem ./internal/infrastructure/postgres
   ```
 - Tests are table-driven and use `t.Parallel()`. Use the standard library `testing` package; there is no testify.
-- A green `go test` run without the DSN has not exercised the DB code. Say so when reporting results.
+- A green `go test` run without the DSN has not exercised the DB code. Say so when reporting results. CI sets the DSN (a PostgreSQL 17 service in the Test job), so the DB tests run on every PR.
 
 ## Conventions
 
