@@ -13,6 +13,8 @@ headers, WebSockets, body sizes, rate limiting, mTLS), see
 [docs/REVERSE-PROXY.md](docs/REVERSE-PROXY.md). Coming from address-serv, read
 [docs/UPGRADING.md](docs/UPGRADING.md) first.
 
+To report a vulnerability, see [SECURITY.md](SECURITY.md).
+
 ## Features
 
 - **Streets, house numbers and geo objects** with coordinates, cities and
