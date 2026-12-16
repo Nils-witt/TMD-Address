@@ -6,6 +6,7 @@ import { AuthProvider } from './contexts/AuthProvider';
 import ProtectedRoute from './auth/ProtectedRoute';
 import IndexRedirect from './auth/IndexRedirect';
 import RouteFallback from './components/RouteFallback';
+import DocumentTitle from './components/DocumentTitle';
 import LoginPage from './pages/LoginPage';
 import CallbackPage from './pages/CallbackPage';
 import NotFoundPage from './pages/NotFoundPage';
@@ -43,6 +44,7 @@ export default function App() {
           <ConfirmProvider>
             <AuthProvider>
               <ApiProvider>
+                <DocumentTitle />
                 <Suspense fallback={<RouteFallback />}>
                   <Routes>
                     <Route index element={<IndexRedirect />} />
