@@ -79,6 +79,7 @@ make test                               # go test -race -shuffle=on ./..., and t
 make lint                               # golangci-lint (whole module) + oxlint
 make vuln                               # govulncheck
 make check                              # lint, vuln and test: what CI runs
+./actions.sh                            # CI's jobs locally, with a throwaway PostgreSQL; never releases (-l lists them)
 go mod tidy -diff                       # CI fails if go.mod isn't tidy
 
 # Frontend (run from frontend/)
