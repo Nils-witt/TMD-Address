@@ -42,7 +42,7 @@ In scope is this repository: address-serv (`cmd/address`) with its embedded admi
 
 Out of scope:
 
-- Issues that need a misconfigured deployment, such as a reverse proxy that passes the client's own `PROXY_AUTH_HEADER` through, or a `COLLECTORS_DIR` others can write to. See [docs/REVERSE-PROXY.md](docs/REVERSE-PROXY.md) for the required setup.
+- Issues that need a misconfigured deployment, such as a reverse proxy that passes the client's own `PROXY_AUTH_HEADER` through, or a `COLLECTORS_DIR` others can write to. See [the reverse proxy docs](docs/external/reverse-proxy.md) for the required setup.
 - Vulnerabilities in dependencies without a way to reach them through the server. Dependabot and `govulncheck` cover those.
 - Denial of service by volume. Rate limiting is the reverse proxy's job.
 - The collectors themselves, which live in address-collectors.

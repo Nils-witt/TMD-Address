@@ -32,7 +32,7 @@ is missing, and refuses to start when a value is invalid.
 
 `OIDC_CLIENT_ID` is now required, and `OIDC_AUDIENCE` defaults to it (before, it was the other way round): set both
 to keep a deployment that set only `OIDC_AUDIENCE` working. `OIDC_GROUPS_CLAIM`, `OIDC_TRUSTED_ISSUERS` and
-`OIDC_DISCOVERY_TIMEOUT` are new. Every variable is listed in the README's [Configuration](../README.md#configuration).
+`OIDC_DISCOVERY_TIMEOUT` are new. Every variable is listed in [Environment variables](../configuration/environment.md).
 
 The server takes no command-line arguments other than `healthcheck`.
 
@@ -71,7 +71,7 @@ API tokens now come from tmd-kit, like those of the other TMD services:
 
 ## Reverse proxy
 
-[docs/REVERSE-PROXY.md](REVERSE-PROXY.md) describes the current requirements. Compared with address-serv:
+[Reverse proxy](../external/reverse-proxy.md) describes the current requirements. Compared with address-serv:
 
 - health checks use `/ready` (or `/health`) instead of `/healthz`;
 - pass `/api/service-accounts/` to the server along with the other `/api/` routes.

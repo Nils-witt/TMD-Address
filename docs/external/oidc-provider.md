@@ -1,0 +1,18 @@
+# OpenID Connect provider
+
+Register `OIDC_CLIENT_ID` as a **public** client (no secret) for the authorization code flow with PKCE, which the UI signs in with:
+
+- redirect URI `<base URL>/ui/callback`, post-logout redirect URI `<base URL>/ui/login`;
+- the scopes in `OIDC_SCOPES` (default `openid profile email`);
+- access tokens that are JWTs with `OIDC_AUDIENCE` (default: the client ID) in `aud`, carrying the groups claim (`OIDC_GROUPS_CLAIM`) for `ADMIN_GROUP`;
+- optionally the back-channel logout URL `<base URL>/auth/backchannel-logout`; its logout tokens carry `OIDC_LOGOUT_AUDIENCE`.
+
+## Who may do what
+
+| Caller | Access |
+|---|---|
+| Access token of `OIDC_ISSUER` or an `OIDC_TRUSTED_ISSUERS` issuer, for `OIDC_AUDIENCE` | Full access to the data |
+| Member of `ADMIN_GROUP` | Also collectors and the API tokens of service accounts |
+| Access token of an `OIDC_READONLY_ISSUERS` issuer, any audience | GET on the address lookups only (`/api/streets`, `/api/house-numbers`, `/api/cities`, `/api/districts`, `/api/geo-objects`, `/api/reverse`, `/api/addresses/search`, `/api/suggest/*`); anything else answers 403. In the TMD stack, Universam's (the SPA's) issuer |
+| Request from one of `TRUSTED_PROXIES` naming its client in `PROXY_AUTH_HEADER` | The same read-only lookups, for clients an mTLS proxy verified ([Reverse proxy](reverse-proxy.md)) |
+| API token `tmd_address_api_…` | Its owner's access ([API and tokens](../user/api.md)) |

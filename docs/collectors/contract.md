@@ -8,12 +8,12 @@ longer returns are deleted.
 
 A collector can be written in any language. In the Docker image, which has no
 shell or interpreters, it has to be a static binary. See
-[`examples/collectors/example`](../../examples/collectors/example) for a
+[`examples/collectors/example`](https://github.com/Nils-witt/TMD-Address/tree/main/examples/collectors/example) for a
 reference implementation in Go.
 
 JSON Schemas for both outputs live next to this file:
-[`describe.schema.json`](describe.schema.json) and
-[`collect.schema.json`](collect.schema.json).
+[`describe.schema.json`](describe.schema.json ':ignore') and
+[`collect.schema.json`](collect.schema.json ':ignore').
 
 ## Discovery
 
