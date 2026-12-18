@@ -1,0 +1,21 @@
+# API and tokens
+
+The JSON API is described in [`openapi.yaml`](https://github.com/Nils-witt/TMD-Address/blob/main/internal/delivery/http/openapi.yaml). A running server serves it at `/docs/openapi.yaml`, with Swagger UI at `/docs`.
+
+## Authentication
+
+Send `Authorization: Bearer <token>`, with an access token of the OpenID Connect provider or an API token (`tmd_address_api_…`). Who may do what is in [OpenID Connect provider](../external/oidc-provider.md#who-may-do-what).
+
+API tokens come from tmd-kit, the same as in the other TMD services. Create your own on the **API tokens** page (`/api/tokens`); a token acts with your access and is shown only once. The tokens of a user the API's directory sync disables are revoked (with `AMQP_URL`). Admins issue tokens for service accounts ([Service accounts and tokens](../runtime/tokens.md)).
+
+## Endpoints
+
+| Area | Routes |
+|---|---|
+| Data | `/api/streets`, `/api/house-numbers`, `/api/geo-objects` (also `by-external-id/{externalId}` and `bulk-delete`), `/api/cities`, `/api/districts`, bulk changes with `POST /api/bulk` |
+| Search | `/api/addresses/search`, reverse geocoding of a coordinate with `/api/reverse` |
+| Suggestions | `/api/suggest/streets`, `house-numbers`, `cities`, `districts`, `geo-objects`, `reverse`: what an address form suggests while it is typed into, one request per field. Read-only tokens may call them; Universam's SPA does |
+| Export and import | `/api/export`, `/api/import` ([Export and import](transfer.md)) |
+| Tokens | `/api/tokens`, `/api/service-accounts/{name}/tokens` |
+| Collectors | `/api/collectors…`, `/api/collector-runs/…`, `/api/collector-events` (admins) |
+| Probes | `/health`, `/ready`, `/api/status` without a token; `/api/version` |
