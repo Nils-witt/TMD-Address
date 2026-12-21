@@ -83,7 +83,7 @@ type OIDC struct {
 	oidcauth.Config
 
 	// Scopes are what the web UI asks for, the full list.
-	Scopes []string `env:"OIDC_SCOPES" envSeparator:" " envDefault:"openid profile email"`
+	Scopes []string `env:"OIDC_SCOPES" envSeparator:" " envDefault:"openid profile email offline_access"`
 	// LogoutAudience is the aud of logout tokens; empty is OIDC_CLIENT_ID.
 	LogoutAudience string `env:"OIDC_LOGOUT_AUDIENCE"`
 }

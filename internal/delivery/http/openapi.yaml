@@ -2749,7 +2749,7 @@ components:
               example: address-serv
             scope:
               type: string
-              example: openid profile email
+              example: openid profile email offline_access
         version:
           type: string
           example: v1.2.0
