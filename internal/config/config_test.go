@@ -90,8 +90,8 @@ func TestLoadDefaults(t *testing.T) {
 		t.Errorf("TokenClients = %q, want [tiles]", c.Discovery.TokenClients)
 	}
 
-	if !slices.Equal(c.OIDC.Scopes, []string{"openid", "profile", "email"}) {
-		t.Errorf("Scopes = %q, want openid profile email", c.OIDC.Scopes)
+	if !slices.Equal(c.OIDC.Scopes, []string{"openid", "profile", "email", "offline_access"}) {
+		t.Errorf("Scopes = %q, want openid profile email offline_access", c.OIDC.Scopes)
 	}
 
 	if len(c.Obsolete) != 0 {

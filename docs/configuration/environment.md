@@ -17,7 +17,7 @@ server takes no command-line arguments other than `healthcheck`.
 | `OIDC_ISSUER` | required | Issuer whose access tokens have full access; the UI signs in there |
 | `OIDC_CLIENT_ID` | required | Public client the UI signs in with (redirect URIs `<base URL>/ui/callback`, post-logout `<base URL>/ui/login`) |
 | `OIDC_AUDIENCE` | same as `OIDC_CLIENT_ID` | The one `aud` full-access tokens must carry |
-| `OIDC_SCOPES` | `openid profile email` | Scopes the UI requests, the full list, space-separated |
+| `OIDC_SCOPES` | `openid profile email offline_access` | Scopes the UI requests, the full list, space-separated |
 | `OIDC_GROUPS_CLAIM` | `groups` | Claim holding the user's groups, for `ADMIN_GROUP` |
 | `OIDC_TRUSTED_ISSUERS` | empty | Further issuers whose tokens (for `OIDC_AUDIENCE`) have full access, comma-separated |
 | `OIDC_READONLY_ISSUERS` | empty | Further issuers whose tokens (any audience) may only look addresses up, comma-separated |

@@ -3,7 +3,7 @@
 Register `OIDC_CLIENT_ID` as a **public** client (no secret) for the authorization code flow with PKCE, which the UI signs in with:
 
 - redirect URI `<base URL>/ui/callback`, post-logout redirect URI `<base URL>/ui/login`;
-- the scopes in `OIDC_SCOPES` (default `openid profile email`);
+- the scopes in `OIDC_SCOPES` (default `openid profile email offline_access`); `offline_access` gets the refresh token the UI renews its access token with, without it the UI signs out when the access token expires;
 - access tokens that are JWTs with `OIDC_AUDIENCE` (default: the client ID) in `aud`, carrying the groups claim (`OIDC_GROUPS_CLAIM`) for `ADMIN_GROUP`;
 - optionally the back-channel logout URL `<base URL>/auth/backchannel-logout`; its logout tokens carry `OIDC_LOGOUT_AUDIENCE`.
 
