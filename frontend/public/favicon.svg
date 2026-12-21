@@ -1,1 +1,20 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#1976d2" d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5a2.5 2.5 0 0 1 0-5 2.5 2.5 0 0 1 0 5z"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Address: street -->
+  <!-- Tactical sign "Führungsstelle" (command post): a flag on a pole, yellow for joint command. -->
+  <!-- White halo: keeps the black outline and pole visible on dark backgrounds. -->
+  <g fill="#fff" stroke="#fff" stroke-linejoin="round">
+    <rect x="28" y="300" width="24" height="188" rx="4" stroke-width="20"/>
+    <rect x="40" y="28" width="448" height="288" rx="6" stroke-width="48"/>
+  </g>
+  <rect x="28" y="300" width="24" height="188" rx="4" fill="#1a1a1a"/>
+  <rect x="40" y="28" width="448" height="288" rx="6" fill="#ffd500" stroke="#1a1a1a" stroke-width="24"/>
+  <g transform="translate(149 57) scale(1.15)">
+    <path d="M74 6 H126 L194 194 H6 Z" fill="#1a1a1a"/>
+    <g fill="#ffd500">
+      <path d="M97.5 14 H102.5 L103 34 H97 Z"/>
+      <path d="M96.5 54 H103.5 L104.5 82 H95.5 Z"/>
+      <path d="M95 104 H105 L106.5 142 H93.5 Z"/>
+      <path d="M93 164 H107 L108 194 H92 Z"/>
+    </g>
+  </g>
+</svg>
