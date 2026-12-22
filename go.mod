@@ -15,7 +15,7 @@ require (
 	github.com/klauspost/compress v1.21.0
 	github.com/pressly/goose/v3 v3.30.2
 	github.com/robfig/cron/v3 v3.0.1
-	nilswitt.dev/tmd-kit v0.3.2
+	nilswitt.dev/tmd-kit v0.3.3
 )
 
 require (
