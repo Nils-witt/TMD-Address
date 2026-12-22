@@ -36,6 +36,10 @@ the staged files:
 
 Run the checks without committing via `./.githooks/pre-commit`, and skip them once with `git commit --no-verify`.
 
+## Database diagram
+
+[`docs/development/database.dbml`](https://github.com/Nils-witt/TMD-Address/blob/main/docs/development/database.dbml) describes the tables and their relationships in [DBML](https://dbml.dbdiagram.io/docs/). Paste it into [dbdiagram.io](https://dbdiagram.io/d) to see the diagram. It shows the schema after the last migration; a new migration changes it in the same commit.
+
 ## CI
 
 CI runs the Go tests, golangci-lint, govulncheck, the UI's format check, lint, tests and build, and CodeQL. It also compares

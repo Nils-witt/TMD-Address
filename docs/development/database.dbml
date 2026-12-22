@@ -1,0 +1,237 @@
+// The database of TMD-Address after its last migration, with the token tables of
+// tmd-kit. View it on https://dbdiagram.io (paste this file) or with a DBML
+// extension of your editor. Syntax: https://dbml.dbdiagram.io/docs/
+//
+// Change it together with the schema (internal/infrastructure/postgres/migrations/).
+
+Project tmd_address {
+  database_type: 'PostgreSQL'
+  Note: 'Left out: the version tables of goose. DBML has no partial indexes, so their condition is in the note of the index; a partial unique index is not marked unique.'
+}
+
+// ---- addresses ----
+
+Table streets {
+  id uuid [pk, default: `gen_random_uuid()`]
+  city text [not null]
+  district text [not null]
+  name text [not null]
+  country text [not null]
+  latitude "double precision" [not null]
+  longitude "double precision" [not null]
+  collector_id text
+  external_id text
+
+  indexes {
+    collector_id [name: 'idx_streets_collector_id']
+    external_id [name: 'streets_external_id_key', note: 'UNIQUE WHERE (external_id IS NOT NULL)']
+    (name, district, city, country) [unique, name: 'streets_name_district_city_country_key']
+  }
+
+  Note: 'A street of a city district. Written by a collector (collector_id, external_id) or by hand.'
+}
+
+Table house_numbers {
+  id uuid [pk, default: `gen_random_uuid()`]
+  street_id uuid [not null]
+  number integer [not null]
+  number_addition text
+  postcode text [not null]
+  latitude "double precision" [not null]
+  longitude "double precision" [not null]
+  collector_id text
+  external_id text
+
+  indexes {
+    `ll_to_earth(latitude, longitude)` [type: gist, name: 'house_numbers_earth_idx']
+    external_id [name: 'house_numbers_external_id_key', note: 'UNIQUE WHERE (external_id IS NOT NULL)']
+    (street_id, number, `COALESCE(number_addition, ''::text)`) [unique, name: 'house_numbers_street_number_key']
+    collector_id [name: 'idx_house_numbers_collector_id']
+    street_id [name: 'idx_house_numbers_street_id']
+  }
+
+  Note: 'A house number of a street, with its position.'
+}
+
+Table geo_objects {
+  id uuid [pk, default: `gen_random_uuid()`]
+  name text [not null]
+  group_name text [not null]
+  street_id uuid [not null]
+  house_number_id uuid
+  latitude "double precision" [not null]
+  longitude "double precision" [not null]
+  external_id text
+  collector_id text
+
+  indexes {
+    `ll_to_earth(latitude, longitude)` [type: gist, name: 'geo_objects_earth_idx']
+    external_id [name: 'geo_objects_external_id_key', note: 'UNIQUE WHERE (external_id IS NOT NULL)']
+    (group_name, name) [unique, name: 'geo_objects_group_name_name_key']
+    collector_id [name: 'idx_geo_objects_collector_id']
+    group_name [name: 'idx_geo_objects_group']
+    house_number_id [name: 'idx_geo_objects_house_number_id']
+    street_id [name: 'idx_geo_objects_street_id']
+  }
+
+  Note: 'Named places at an address, such as hospitals or stations.'
+}
+
+// ---- collectors ----
+
+Table collectors {
+  id text [pk]
+  path text [not null]
+  status text [not null]
+  error text
+  name text [default: '', not null]
+  version text [default: '', not null]
+  description jsonb
+  settings_schema jsonb [default: `'[]'::jsonb`, not null]
+  settings jsonb [default: `'{}'::jsonb`, not null]
+  schedule text [default: '', not null]
+  scheduled_until timestamptz
+  discovered_at timestamptz [not null]
+  updated_at timestamptz [not null]
+
+  Note: 'Collector executables found on disk, with their settings and schedule.'
+}
+
+Table collector_runs {
+  id uuid [pk, default: `gen_random_uuid()`]
+  collector_id text [not null]
+  status text [not null]
+  phase text
+  triggered_by text [not null]
+  started_at timestamptz [not null]
+  finished_at timestamptz
+  exit_code bigint
+  error text
+  stats jsonb
+  issues jsonb
+  log text [default: '', not null]
+
+  indexes {
+    collector_id [name: 'collector_runs_active_key', note: 'UNIQUE WHERE (status = \'running\'::text)']
+    (collector_id, `started_at DESC`) [name: 'collector_runs_collector_started_idx']
+  }
+
+  Note: 'One run of a collector: outcome, statistics, issues and log.'
+}
+
+// ---- auth ----
+
+Table api_tokens {
+  id uuid [pk]
+  owner text [not null]
+  owner_kind text [not null]
+  name text [not null]
+  hash bytea [not null, unique]
+  hint text [not null]
+  created_by text [not null]
+  created_at timestamptz [default: `now()`, not null]
+  expires_at timestamptz
+  last_used_at timestamptz
+  revoked_at timestamptz
+
+  indexes {
+    owner [name: 'api_tokens_owner_active', note: 'WHERE (revoked_at IS NULL)']
+  }
+
+  checks {
+    `((owner_kind = 'service'::text) = (owner ~~ 'service:%'::text))` [name: 'api_tokens_check']
+    `(length(hash) = 32)` [name: 'api_tokens_hash_check']
+    `((name <> ''::text) AND (length(name) <= 200))` [name: 'api_tokens_name_check']
+    `(owner_kind = ANY (ARRAY['user'::text, 'service'::text]))` [name: 'api_tokens_owner_kind_check']
+  }
+
+  Note: 'Static API tokens (tmd-kit). Only the SHA-256 of a token is stored. owner is a username or service:<name>, not a foreign key.'
+}
+
+Table mcp_tokens {
+  id uuid [pk]
+  owner text [not null]
+  owner_kind text [not null]
+  name text [not null]
+  hash bytea [not null, unique]
+  hint text [not null]
+  created_by text [not null]
+  created_at timestamptz [default: `now()`, not null]
+  expires_at timestamptz
+  last_used_at timestamptz
+  revoked_at timestamptz
+
+  indexes {
+    owner [name: 'mcp_tokens_owner_active', note: 'WHERE (revoked_at IS NULL)']
+  }
+
+  checks {
+    `((owner_kind = 'service'::text) = (owner ~~ 'service:%'::text))` [name: 'mcp_tokens_check']
+    `(length(hash) = 32)` [name: 'mcp_tokens_hash_check']
+    `((name <> ''::text) AND (length(name) <= 200))` [name: 'mcp_tokens_name_check']
+    `(owner_kind = ANY (ARRAY['user'::text, 'service'::text]))` [name: 'mcp_tokens_owner_kind_check']
+  }
+
+  Note: 'Static MCP tokens (tmd-kit). Only the SHA-256 of a token is stored. owner is a username or service:<name>, not a foreign key.'
+}
+
+Table mcp_token_scopes {
+  token_id uuid [not null]
+  scope text [not null]
+
+  indexes {
+    (token_id, scope) [pk]
+  }
+
+  checks {
+    `(scope <> ''::text)` [name: 'mcp_token_scopes_scope_check']
+  }
+
+  Note: 'What an MCP token may do.'
+}
+
+Table provider_logouts {
+  id text [pk]
+  issuer text [not null]
+  subject text [default: '', not null]
+  sid text [default: '', not null]
+  issued_at timestamptz [not null]
+  origin text [not null]
+  received_at timestamptz [not null]
+  announced_at timestamptz
+
+  indexes {
+    issued_at [name: 'idx_provider_logouts_issued_at']
+  }
+
+  Note: 'Back-channel logouts of the OpenID provider, received here or announced by another service. announced_at NULL: still to announce (outbox).'
+}
+
+// ---- relationships ----
+
+Ref: streets.collector_id > collectors.id [delete: set null]
+Ref: house_numbers.collector_id > collectors.id [delete: set null]
+Ref: house_numbers.street_id > streets.id [delete: cascade]
+Ref: geo_objects.collector_id > collectors.id [delete: set null]
+Ref: geo_objects.house_number_id > house_numbers.id [delete: set null]
+Ref: geo_objects.street_id > streets.id [delete: cascade]
+Ref: collector_runs.collector_id > collectors.id [delete: cascade]
+Ref: mcp_token_scopes.token_id > mcp_tokens.id [delete: cascade]
+
+TableGroup addresses {
+  streets
+  house_numbers
+  geo_objects
+}
+
+TableGroup collectors {
+  collectors
+  collector_runs
+}
+
+TableGroup auth {
+  api_tokens
+  mcp_tokens
+  mcp_token_scopes
+  provider_logouts
+}
