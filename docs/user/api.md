@@ -18,4 +18,5 @@ API tokens come from tmd-kit, the same as in the other TMD services. Create your
 | Export and import | `/api/export`, `/api/import` ([Export and import](transfer.md)) |
 | Tokens | `/api/tokens`, `/api/service-accounts/{name}/tokens` |
 | Collectors | `/api/collectors…`, `/api/collector-runs/…`, `/api/collector-events` (admins) |
+| Change log for [read-only caches](../operations/caches.md) | `GET /api/replica/…`, with `INSTANCE_ROLE` only; signed by the instances |
 | Probes | `/health`, `/ready`, `/api/status` without a token; `/api/version` |

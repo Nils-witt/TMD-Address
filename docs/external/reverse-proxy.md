@@ -25,6 +25,10 @@ bearer token.
 - **Preserve `Host`, pass `OPTIONS` through and add no `Access-Control-*`
   headers**: tmd-address answers CORS itself (`CORS_ALLOWED_ORIGINS`). Don't
   compress again: tmd-address gzips its responses.
+- **With `INSTANCE_ROLE`, pass `/api/replica/` through** with its
+  `Authorization` header, a read timeout above 30 s (`/batches` waits for
+  changes) and no authentication or response size limit of the proxy's own.
+  The [caches](../operations/caches.md) sign their requests.
 - **Rate limit** (below).
 
 ## Should

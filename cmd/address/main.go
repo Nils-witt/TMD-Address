@@ -94,21 +94,45 @@ func run(cfg *config.Config) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	instance, _ := os.Hostname()
+	host, _ := os.Hostname()
 
 	oidc, err := oidcVerifier(ctx, cfg.OIDC)
 	if err != nil {
 		return err
 	}
 
-	db, err := postgres.Open(ctx, cfg.Database.URL)
+	verifier, err := tokenVerifier(&cfg.Instance, oidc)
 	if err != nil {
-		return fmt.Errorf("failed to connect to database: %w", err)
+		return err
+	}
+
+	db, err := openDatabase(ctx, cfg.Database.URL)
+	if err != nil {
+		return err
 	}
 	defer db.Close()
 
-	if err := postgres.Migrate(ctx, db); err != nil {
-		return fmt.Errorf("failed to run migrations: %w", err)
+	logouts := newLogouts(db, oidc, cfg, host)
+
+	// Before anything writes, so that the caches get every change.
+	node, err := openNode(ctx, db, cfg.Instance, applyLogouts(logouts.Service))
+	if err != nil {
+		return err
+	}
+
+	if err := logouts.start(ctx); err != nil {
+		return err
+	}
+
+	collectors, err := startBackground(ctx, cfg, db, node, host)
+	if err != nil {
+		return err
+	}
+
+	apiTokens := apitoken.New(db, tokenService, slog.Default())
+
+	if err := startDiscovery(ctx, apiTokens, cfg.Discovery, cfg.Logout.AMQPURL, build, host); err != nil {
+		return err
 	}
 
 	ui, err := spa.Handler(frontend.DistFS)
@@ -116,29 +140,11 @@ func run(cfg *config.Config) error {
 		return fmt.Errorf("failed to load web UI: %w", err)
 	}
 
-	collectors, err := setUpCollectors(ctx, cfg.Collectors, cfg.AdminGroup, postgres.NewCollectorStore(db))
-	if err != nil {
-		return err
-	}
-
-	logouts, err := startLogouts(ctx, db, oidc, cfg.Logout, instance)
-	if err != nil {
-		return err
-	}
-
-	apiTokens := apitoken.New(db, tokenService, slog.Default())
-
-	startUserEvents(ctx, cfg.Logout.AMQPURL, db, instance)
-
-	if err := startDiscovery(ctx, apiTokens, cfg.Discovery, cfg.Logout.AMQPURL, build, instance); err != nil {
-		return err
-	}
-
-	ready := health.NewReadiness(instance, health.Check{Name: "database", Check: pingDatabase(db)})
+	ready := health.NewReadiness(host, health.Check{Name: "database", Check: pingDatabase(db)})
 
 	handler := httpdelivery.NewHandler(
 		httpdelivery.Config{
-			OIDC:               oidc,
+			OIDC:               verifier,
 			ProxyAuth:          httpdelivery.ProxyAuthConfig{Header: cfg.ProxyAuth.Header, TrustedProxies: cfg.ProxyAuth.TrustedProxies},
 			CORSAllowedOrigins: cfg.CORSAllowedOrigins,
 			Suggest:            postgres.NewSuggestStore(db),
@@ -149,9 +155,11 @@ func run(cfg *config.Config) error {
 			AdminGroup:         cfg.AdminGroup,
 			Build:              build,
 			Ready:              ready,
-			Status:             health.NewStatus(build, instance),
+			Status:             health.NewStatus(build, host).With("replica", node.StatusFields),
 			Logouts:            logouts,
 			Revocations:        logouts,
+			Replica:            node.Handler(),
+			ReadOnly:           node.ReadOnly(),
 		},
 		postgres.NewStreetStore(db),
 		postgres.NewHouseNumberStore(db),
@@ -170,6 +178,22 @@ func run(cfg *config.Config) error {
 	}
 
 	return serve(ctx, server, ready)
+}
+
+// openDatabase connects to the database at url and migrates it. The caller
+// closes it.
+func openDatabase(ctx context.Context, url string) (*pgxpool.Pool, error) {
+	db, err := postgres.Open(ctx, url)
+	if err != nil {
+		return nil, fmt.Errorf("failed to connect to database: %w", err)
+	}
+
+	if err := postgres.Migrate(ctx, db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("failed to run migrations: %w", err)
+	}
+
+	return db, nil
 }
 
 // serve runs server until ctx is done, then stops taking new requests and

@@ -3,6 +3,7 @@ package http
 
 import (
 	"net/http"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -11,6 +12,7 @@ import (
 	"nilswitt.dev/tmd-address/internal/infrastructure/postgres"
 	"nilswitt.dev/tmd-kit/buildinfo"
 	"nilswitt.dev/tmd-kit/health"
+	"nilswitt.dev/tmd-kit/instance"
 	"nilswitt.dev/tmd-kit/tokens/apitoken"
 	"nilswitt.dev/tmd-kit/tokens/tokenhttp"
 )
@@ -53,6 +55,21 @@ type Config struct {
 	// Revocations refuses the OIDC tokens a back-channel logout revoked;
 	// nil refuses none.
 	Revocations TokenRevocations
+	// Replica serves the change log to the read-only caches at
+	// instance.Path; nil leaves it out.
+	Replica http.Handler
+	// ReadOnly makes this a read-only cache, which refuses every write.
+	ReadOnly bool
+}
+
+func (cfg *Config) setDefaults() {
+	if cfg.Ready == nil {
+		cfg.Ready = health.NewReadiness("")
+	}
+
+	if cfg.Status == nil {
+		cfg.Status = health.NewStatus(cfg.Build, "")
+	}
 }
 
 // NewHandler returns the root handler serving every API route, wrapped in
@@ -71,14 +88,11 @@ func NewHandler(
 	engine := newEngine()
 	engine.Use(loggingMiddleware, corsMiddleware(cfg.CORSAllowedOrigins))
 
-	if cfg.Ready == nil {
-		cfg.Ready = health.NewReadiness("")
+	if cfg.ReadOnly {
+		engine.Use(refuseWrites)
 	}
 
-	if cfg.Status == nil {
-		cfg.Status = health.NewStatus(cfg.Build, "")
-	}
-
+	cfg.setDefaults()
 	health.Register(engine, cfg.Ready, cfg.Status)
 	registerDocsRoutes(engine)
 	registerVersionRoutes(engine, cfg.Build)
@@ -128,6 +142,12 @@ func NewHandler(
 		registerCollectorRoutes(authed, cfg.Collectors)
 	}
 
+	return compress(engine, cfg.Replica)
+}
+
+// compress serves engine with compression, and replicas, which may be nil,
+// next to it.
+func compress(engine, replicas http.Handler) http.Handler {
 	// gzip shrinks the unfiltered street list ~5x (833 KB → 156 KB for 5,000
 	// streets) and the UI bundles ~3x; responses under 1 KB, already
 	// compressed content types and range requests are passed through as is.
@@ -136,6 +156,13 @@ func NewHandler(
 	gzipped := gzhttp.GzipHandler(engine)
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// It checks the signature of the requests itself, compresses its
+		// answers and holds requests, so it goes outside the middleware.
+		if replicas != nil && strings.HasPrefix(r.URL.Path, instance.Path+"/") {
+			replicas.ServeHTTP(w, r)
+			return
+		}
+
 		if isWebSocketUpgrade(r) {
 			engine.ServeHTTP(w, r)
 			return

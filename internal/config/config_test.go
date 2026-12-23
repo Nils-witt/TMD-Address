@@ -271,3 +271,23 @@ func TestLoadParses(t *testing.T) {
 		t.Errorf("HTTPAddr = %q, LISTEN_ADDR must not be read", c.HTTPAddr)
 	}
 }
+
+func TestLoad_CacheNeedsACacheDir(t *testing.T) {
+	t.Parallel()
+
+	environ := minimal()
+	maps.Copy(environ, map[string]string{
+		"INSTANCE_ROLE": "cache", "INSTANCE_KEYS_DIR": "/keys", "INSTANCE_API_URL": "http://api:8080",
+		"CLOUD_URL": "https://address.example.com", "CLOUD_SERVER_ID": "0190a3f0-0000-7000-8000-000000000000", "CLOUD_PUBLIC_KEY_FILE": "/cloud.pem",
+	})
+
+	if _, err := load(environ); err == nil || !strings.Contains(err.Error(), "OIDC_CACHE_DIR") {
+		t.Errorf("load without OIDC_CACHE_DIR: %v", err)
+	}
+
+	environ["OIDC_CACHE_DIR"] = "/data/oidc"
+
+	if c, err := load(environ); err != nil || !c.Instance.ReadOnly() {
+		t.Errorf("load: %+v, %v", c.Instance, err)
+	}
+}
