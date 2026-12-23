@@ -72,3 +72,43 @@ func OpenIsolated(tb testing.TB) *pgxpool.Pool {
 
 	return db
 }
+
+// OpenOwn returns a migrated database of its own next to the one at
+// TEST_DATABASE_URL, created anew, for what a schema cannot isolate. It skips
+// the test when the variable is unset.
+func OpenOwn(tb testing.TB, name string) *pgxpool.Pool {
+	tb.Helper()
+
+	dsn := os.Getenv("TEST_DATABASE_URL")
+	if dsn == "" {
+		tb.Skip("TEST_DATABASE_URL not set")
+	}
+
+	admin, err := postgres.Open(tb.Context(), dsn)
+	if err != nil {
+		tb.Fatal(err)
+	}
+	defer admin.Close()
+
+	for _, sql := range []string{"DROP DATABASE IF EXISTS " + name + " WITH (FORCE)", "CREATE DATABASE " + name} {
+		if _, err := admin.Exec(tb.Context(), sql); err != nil {
+			tb.Fatal(err)
+		}
+	}
+
+	cfg := admin.Config()
+	cfg.ConnConfig.Database = name
+
+	db, err := pgxpool.NewWithConfig(tb.Context(), cfg)
+	if err != nil {
+		tb.Fatal(err)
+	}
+
+	tb.Cleanup(db.Close)
+
+	if err := postgres.Migrate(tb.Context(), db); err != nil {
+		tb.Fatal(err)
+	}
+
+	return db
+}

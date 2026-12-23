@@ -10,6 +10,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"nilswitt.dev/tmd-kit/instance"
 	"nilswitt.dev/tmd-kit/oidcauth/oidctest"
 )
 
@@ -206,5 +207,40 @@ func TestCORSMiddleware(t *testing.T) {
 				t.Errorf("Vary = %q, want Origin", got)
 			}
 		})
+	}
+}
+
+func TestReadOnlyCache(t *testing.T) {
+	t.Parallel()
+
+	h := NewHandler(Config{
+		CORSAllowedOrigins: "*", ReadOnly: true,
+		Replica: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) }),
+	}, nil, nil, nil, nil, nil)
+
+	for _, tt := range []struct {
+		method, path string
+		want         int
+	}{
+		{http.MethodGet, pathStreets, http.StatusUnauthorized},
+		{http.MethodOptions, pathStreets, http.StatusNoContent},
+		{http.MethodPost, pathStreets, http.StatusForbidden},
+		{http.MethodPost, "/api/bulk", http.StatusForbidden},
+		{http.MethodPost, "/auth/backchannel-logout", http.StatusForbidden},
+		{http.MethodGet, instance.Path + "/batches", http.StatusTeapot},
+	} {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequestWithContext(t.Context(), tt.method, tt.path, http.NoBody)
+		req.Header.Set("Origin", "https://spa.example")
+		h.ServeHTTP(rec, req)
+
+		if rec.Code != tt.want {
+			t.Errorf("%s %s = %d, want %d", tt.method, tt.path, rec.Code, tt.want)
+		}
+
+		// Without it a browser reports a network error, not the reason.
+		if tt.want == http.StatusForbidden && rec.Header().Get("Access-Control-Allow-Origin") == "" {
+			t.Errorf("%s %s is refused without CORS headers", tt.method, tt.path)
+		}
 	}
 }

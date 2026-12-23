@@ -22,6 +22,7 @@ server takes no command-line arguments other than `healthcheck`.
 | `OIDC_TRUSTED_ISSUERS` | empty | Further issuers whose tokens (for `OIDC_AUDIENCE`) have full access, comma-separated |
 | `OIDC_READONLY_ISSUERS` | empty | Further issuers whose tokens (any audience) may only look addresses up, comma-separated |
 | `OIDC_DISCOVERY_TIMEOUT` | `15s` | Bound on discovering every issuer at startup |
+| `OIDC_CACHE_DIR` | empty | Keeps the discovery documents and signing keys, so the server starts while the provider can't be reached. Required on a cache. Whoever can write there can forge tokens |
 | `OIDC_LOGOUT_AUDIENCE` | same as `OIDC_CLIENT_ID` | `aud` of the provider's logout tokens (back-channel logout URL `<base URL>/auth/backchannel-logout`) |
 | `OIDC_LOGOUT_RETENTION` | `24h` | How long a logout is remembered; longer than access tokens live |
 | `CORS_ALLOWED_ORIGINS` | `*` | Browser origins allowed to call the API, comma-separated; list them for credentialed (client certificate) requests |
@@ -35,6 +36,13 @@ server takes no command-line arguments other than `healthcheck`.
 | `SERVICE_TOKEN_CLIENTS` | `tiles` | Services that get an API token over service discovery |
 | `SERVICE_TOKEN_TTL` | `168h` | Lifetime of those tokens |
 | `SERVICE_ANNOUNCE_INTERVAL` | `1m` | How often tmd-address announces itself |
+| `INSTANCE_ROLE` | empty | `cloud` or `cache`, in a stack with [read-only caches](../operations/caches.md) |
+| `INSTANCE_KEYS_DIR` | empty | The API's `KEYS_DIR`, mounted read-only. Required with a role |
+| `INSTANCE_API_URL` | empty | Where tmd-address reaches the API of its own stack, e.g. `http://api:8080`. Required with a role |
+| `CLOUD_URL` | empty | The origin of the cloud's tmd-address. Required on a cache, like the next two |
+| `CLOUD_SERVER_ID` | empty | The server ID the cloud's API logs at startup |
+| `CLOUD_PUBLIC_KEY_FILE` | empty | A PEM file with the public key the cloud's API logs at startup |
+| `REPLICA_ALLOW_HTTP` | `false` | Lets a cache follow `http://` URLs, for development: the data crosses the network readable |
 | `COLLECTORS_DIR` | a `collectors` folder next to the binary (`/collectors` in the image) | Folder of the collector executables |
 | `COLLECTOR_TIMEOUT` | `10m` | A collector run is killed after this long |
 | `COLLECTOR_GEO_MAX_DISTANCE_M` | `100` | Geo objects without an address are attached to the nearest house number within this distance; `0` disables |

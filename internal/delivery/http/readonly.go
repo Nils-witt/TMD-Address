@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	"github.com/gin-gonic/gin"
+
+	"nilswitt.dev/tmd-kit/instance"
 )
 
 // readOnlyRoutes are the path prefixes a read-only principal may GET: the
@@ -43,6 +45,17 @@ func readOnlyAllowed(r *http.Request) bool {
 func requireReadAccess(c *gin.Context) {
 	if p, ok := principalFrom(c.Request.Context()); ok && p.ReadOnly && !readOnlyAllowed(c.Request) {
 		writeError(c, http.StatusForbidden, "this token may only look addresses up")
+	}
+}
+
+// refuseWrites answers 403 to everything but reads, at a read-only cache.
+func refuseWrites(c *gin.Context) {
+	read := false
+
+	instance.RefuseWrites(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { read = true }), nil).ServeHTTP(c.Writer, c.Request)
+
+	if !read {
+		c.Abort()
 	}
 }
 

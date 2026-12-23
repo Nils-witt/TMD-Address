@@ -17,6 +17,7 @@ import (
 	"github.com/caarlos0/env/v11"
 	"github.com/joho/godotenv"
 
+	"nilswitt.dev/tmd-kit/instance"
 	"nilswitt.dev/tmd-kit/logging"
 	"nilswitt.dev/tmd-kit/oidcauth"
 	"nilswitt.dev/tmd-kit/servicebus"
@@ -41,6 +42,8 @@ type Config struct {
 	Logout     Logout
 	Discovery  Discovery
 	Collectors Collectors
+	// Instance is this server's part in a stack with read-only caches.
+	Instance instance.Config
 
 	// Obsolete lists the variables of earlier versions that are still set,
 	// each with what became of it. They are not read.
@@ -220,10 +223,14 @@ func (c *Config) Validate() error {
 		return errors.New("PROXY_AUTH_HEADER requires TRUSTED_PROXIES: the header is only accepted from trusted proxies")
 	}
 
-	for _, validate := range []func() error{c.OIDC.validate, c.Logout.validate, c.Discovery.validate, c.Collectors.validate} {
+	for _, validate := range []func() error{c.OIDC.validate, c.Logout.validate, c.Discovery.validate, c.Collectors.validate, c.Instance.Validate} {
 		if err := validate(); err != nil {
 			return err
 		}
+	}
+
+	if c.Instance.ReadOnly() && c.OIDC.CacheDir == "" {
+		return errors.New("INSTANCE_ROLE=cache requires OIDC_CACHE_DIR: a cache must start while the provider cannot be reached")
 	}
 
 	return nil
