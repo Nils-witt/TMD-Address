@@ -31,7 +31,7 @@ dev server's `/ui/callback` and `/ui/login` among its redirect URIs.
 - `src/components/` – shared, page-independent UI.
 - `src/features/` – domain-specific dialogs, panels and tables that pages compose.
 - `src/api/` – `ApiClient`, the OIDC client (`oidc.ts`), query keys and API types (no React state).
-- `src/auth/` – the route guard (`ProtectedRoute`) and the redirect from `/ui/`.
+- `src/auth/` – the route guards (`ProtectedRoute`, `SsoOnlyRoute`), what counts as a session (`session.ts`) and the redirect from `/ui/`.
 - `src/lib/` – pure helpers.
 
 `@/` is an alias for `src/`.
@@ -43,13 +43,15 @@ dev server's `/ui/callback` and `/ui/login` among its redirect URIs.
   cache is cleared when the session ends, so it never outlives the user it belongs to. Data behind a dialog that is
   edited from what it shows uses `fresh: true`.
 - **Collector runs:** while the Collectors page is open, `useCollectorEvents` listens to `/api/collector-events` (a
-  WebSocket; the token goes in the subprotocol) and puts each run update into the cached collectors and runs.
+  WebSocket; the token goes in the subprotocol, a client certificate needs none) and puts each run update into the cached collectors and runs.
 - **Talking to the server:** only through `ApiClient` (`src/api/ApiClient.ts`); it sends the access token and renews
   it once on a 401, so components don't.
 - **Signing in:** the UI signs in at the OpenID provider itself with oidc-client-ts (authorization code flow with
   PKCE), with the settings from `GET /ui-config`. `AuthProvider` owns the session: it keeps the tokens in
   `sessionStorage` and renews the access token with the refresh token before it expires. The provider sends the
-  browser back to `/ui/callback` (`CallbackPage`).
+  browser back to `/ui/callback` (`CallbackPage`). Without such a session it asks `GET /api/me` for a client
+  certificate, which signs the user in without a token (`useAuth().method === 'certificate'`); what the server refuses
+  to certificates, managing tokens, goes behind `SsoOnlyRoute`.
 - **Text:** English, written where it is shown. There is no i18n library; for a count, choose the singular with
   `n === 1`. Labels for values of the API (run status, stats, entities) are tables beside their colours
   (`src/features/collectors/collectorFormat.ts`). A collector's localized texts are shown in English

@@ -2,11 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { useQueryClient } from '@tanstack/react-query';
 import { ErrorResponse, type User, type UserManager } from 'oidc-client-ts';
 import { Alert, Box } from '@mui/material';
-import { fetchUIConfig } from '../api/ApiClient.ts';
-import { createUserManager, displayName, isUsable } from '../api/oidc.ts';
+import { fetchUIConfig, probeCertificate } from '../api/ApiClient.ts';
+import { createUserManager, isUsable } from '../api/oidc.ts';
 import type { UIConfig } from '../api/types.ts';
+import { certificateMessage, currentSession, hasOidcSession } from '../auth/session.ts';
 import RouteFallback from '../components/RouteFallback.tsx';
 import { errorMessage } from '../lib/errors.ts';
+import { ROUTES } from '../routes.ts';
 import { AuthContext, type AuthState } from './AuthContext.ts';
 
 interface LoginState {
@@ -78,19 +80,51 @@ function SessionProvider({
     userRef.current = next;
     setUserState(next);
   }, []);
+  // The account the client certificate signs in, null for none, undefined
+  // while the server is being asked. Only asked without an OIDC session.
+  const [certificateUser, setCertificateUserState] = useState<string | null | undefined>(undefined);
+  const certificateUserRef = useRef<string | null | undefined>(undefined);
+  const setCertificateUser = useCallback((next: string | null | undefined) => {
+    certificateUserRef.current = next;
+    setCertificateUserState(next);
+  }, []);
   const [sessionMessage, setSessionMessage] = useState<string | null>(null);
   const renewalInFlight = useRef<Promise<Renewal> | null>(null);
 
+  /** Signs in with the client certificate if the server accepts it. Otherwise
+   * the login page says why, or `message` if there is no certificate. */
+  const tryCertificate = useCallback(
+    async (message: string | null, isStale: () => boolean = () => false) => {
+      let username: string | null = null;
+      let shown: string | null;
+      try {
+        const probe = await probeCertificate();
+        if (probe.status === 'accepted') username = probe.username;
+        shown = certificateMessage(probe, message);
+      } catch (err) {
+        shown = message ?? `Could not check for a client certificate: ${errorMessage(err)}`;
+      }
+      if (isStale()) return;
+      setSessionMessage(shown);
+      setCertificateUser(username);
+    },
+    [setCertificateUser],
+  );
+
   useEffect(() => {
     let cancelled = false;
-    manager
-      .getUser()
-      .then((stored) => {
-        if (!cancelled) setUser(stored);
-      })
-      .catch(() => {
-        if (!cancelled) setUser(null);
-      });
+    void (async () => {
+      const stored = await manager.getUser().catch(() => null);
+      if (cancelled) return;
+      // An unusable token must not be sent: it would win over the certificate.
+      setUser(hasOidcSession(stored) ? stored : null);
+      // The callback page is about to complete an OIDC sign-in.
+      if (hasOidcSession(stored) || window.location.pathname === ROUTES.callback) {
+        setCertificateUser(null);
+        return;
+      }
+      await tryCertificate(null, () => cancelled);
+    })();
     const onLoaded = (loaded: User) => setUser(loaded);
     const onUnloaded = () => setUser(null);
     manager.events.addUserLoaded(onLoaded);
@@ -100,12 +134,13 @@ function SessionProvider({
       manager.events.removeUserLoaded(onLoaded);
       manager.events.removeUserUnloaded(onUnloaded);
     };
-  }, [manager, setUser]);
+  }, [manager, setUser, setCertificateUser, tryCertificate]);
 
   const endSession = useCallback(async () => {
     await manager.removeUser();
     setUser(null);
-    // Cached API data belongs to the user who fetched it.
+    // Cached API data belongs to the user who fetched it: without this the
+    // next sign-in would briefly see the previous user's data.
     queryClient.clear();
   }, [manager, queryClient, setUser]);
 
@@ -130,15 +165,30 @@ function SessionProvider({
     return renewalInFlight.current;
   }, [manager]);
 
-  const refreshSession = useCallback(async () => (await renew()) === 'renewed', [renew]);
+  const refreshSession = useCallback(async () => {
+    const result = await renew();
+    if (result === 'failed') throw new Error('could not reach the identity provider');
+    return result === 'renewed';
+  }, [renew]);
 
   const expireSession = useCallback(() => {
-    // Late failures of requests from a session that already ended must not
-    // announce an expiry that didn't happen.
-    if (!userRef.current) return;
-    void endSession();
-    setSessionMessage('Your session has expired. Please sign in again.');
-  }, [endSession]);
+    // Late failures of requests from a session that already ended (logout,
+    // or a previous expiry) must not announce an expiry that didn't happen.
+    if (userRef.current) {
+      // Cleared at once, so that further failures don't end the session again.
+      setUser(null);
+      setCertificateUser(undefined);
+      void endSession().finally(() =>
+        tryCertificate('Your session has expired. Please sign in again.'),
+      );
+      return;
+    }
+    if (certificateUserRef.current) {
+      setCertificateUser(null);
+      queryClient.clear();
+      setSessionMessage('The server no longer accepts your client certificate.');
+    }
+  }, [endSession, queryClient, setUser, setCertificateUser, tryCertificate]);
 
   // Background refresh: renew shortly before the access token expires, so
   // requests rarely hit a 401 and an idle tab keeps its session. Failed
@@ -197,11 +247,18 @@ function SessionProvider({
   );
 
   const completeLogin = useCallback(async () => {
-    const signedIn = await manager.signinRedirectCallback();
+    let signedIn: User;
+    try {
+      signedIn = await manager.signinRedirectCallback();
+    } catch (err) {
+      // Cancelled or failed: a certificate still signs the user in.
+      await tryCertificate(null);
+      throw err;
+    }
     setSessionMessage(null);
     setUser(signedIn);
     return (signedIn.state as LoginState | undefined)?.from ?? null;
-  }, [manager, setUser]);
+  }, [manager, setUser, tryCertificate]);
 
   const logout = useCallback(async () => {
     const current = await manager.getUser();
@@ -213,18 +270,23 @@ function SessionProvider({
     } catch {
       endSessionEndpoint = undefined;
     }
+    // Without an end-session endpoint the provider session stays; signing
+    // out here still forgets this tab's tokens.
     if (endSessionEndpoint) {
       await manager.signoutRedirect({ id_token_hint: current?.id_token });
+    } else {
+      await tryCertificate(null);
     }
-  }, [manager, endSession]);
+  }, [manager, endSession, tryCertificate]);
 
-  // An expired token is still a session if it can be renewed: the first
-  // request gets a 401 and renews it.
-  const usable = isUsable(user ?? null) || !!user?.refresh_token;
+  const session = currentSession(user, certificateUser);
+  const username = session?.username ?? null;
+  const method = session?.method ?? null;
   const value = useMemo<AuthState>(
     () => ({
-      username: user && usable ? displayName(user) : null,
-      isAuthenticated: !!user && usable,
+      username,
+      isAuthenticated: method !== null,
+      method,
       getToken,
       config,
       sessionMessage,
@@ -235,8 +297,8 @@ function SessionProvider({
       expireSession,
     }),
     [
-      user,
-      usable,
+      username,
+      method,
       getToken,
       config,
       sessionMessage,
@@ -248,6 +310,6 @@ function SessionProvider({
     ],
   );
 
-  if (user === undefined) return <RouteFallback />;
+  if (user === undefined || certificateUser === undefined) return <RouteFallback />;
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

@@ -28,6 +28,9 @@ type CollectorConfig struct {
 	// Revocations closes the event streams whose token a back-channel logout
 	// revoked; nil closes none.
 	Revocations TokenRevocations
+	// AllowedOrigins are the other sites (CORS_ALLOWED_ORIGINS) that may open
+	// the event stream with a client certificate.
+	AllowedOrigins []string
 }
 
 const (
@@ -51,7 +54,7 @@ func registerCollectorRoutes(rg gin.IRouter, cfg CollectorConfig) {
 	get(admin, "/api/collectors/:id/runs", handleListRuns(cfg.Store))
 	get(admin, "/api/collector-runs/:runId", handleGetRun(cfg.Store))
 	admin.POST("/api/collector-runs/:runId/cancel", handleCancelRun(cfg))
-	get(admin, "/api/collector-events", handleCollectorEvents(cfg.Runner, cfg.Revocations))
+	get(admin, collectorEventsPath, handleCollectorEvents(cfg.Runner, cfg.Revocations, cfg.AllowedOrigins))
 }
 
 // collectorView is a collector as the API shows it: settings without the

@@ -125,6 +125,7 @@ func NewHandler(
 		requireReadAccess,
 	)
 
+	registerMeRoutes(authed)
 	registerStreetRoutes(authed, streets)
 	registerHouseNumberRoutes(authed, houseNumbers)
 	registerGeoObjectRoutes(authed, geoObjects)
@@ -146,6 +147,7 @@ func NewHandler(
 
 	if cfg.Collectors.Runner != nil {
 		cfg.Collectors.Revocations = cfg.Revocations
+		cfg.Collectors.AllowedOrigins = AllowedOrigins(cfg.CORSAllowedOrigins)
 		registerCollectorRoutes(authed, cfg.Collectors)
 	}
 

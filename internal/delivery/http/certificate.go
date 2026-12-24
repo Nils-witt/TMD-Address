@@ -26,10 +26,11 @@ type Users interface {
 
 // certificateMiddleware authenticates a request without a bearer token as the
 // user named by the client certificate a trusted proxy verified, with all their
-// rights. A name that is no user's is refused.
+// rights. A name that is no user's is refused. handleCollectorEvents, which
+// checks the Origin header, is the only WebSocket that certificates open.
 func certificateMiddleware(certificates proxyauth.Authenticator, match proxyauth.Match, users Users) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		name, ok := certificates.CommonName(c.Request)
+		name, ok := certificateName(certificates, c)
 		if !ok {
 			return
 		}
@@ -53,6 +54,19 @@ func certificateMiddleware(certificates proxyauth.Authenticator, match proxyauth
 
 		setPrincipal(c, principal{Subject: u.Subject, Name: userDisplayName(u), CertificateUser: &u})
 	}
+}
+
+func certificateName(certificates proxyauth.Authenticator, c *gin.Context) (string, bool) {
+	if c.FullPath() != collectorEventsPath || !isWebSocketUpgrade(c.Request) {
+		return certificates.CommonName(c.Request)
+	}
+
+	// A token wins here too, and a rejected one doesn't fall back.
+	if _, ok := webSocketToken(c.Request); ok {
+		return "", false
+	}
+
+	return certificates.CommonNameForWebSocket(c.Request)
 }
 
 func findCertificateUser(ctx context.Context, users Users, match proxyauth.Match, name string) (domain.User, error) {

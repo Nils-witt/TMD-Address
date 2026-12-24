@@ -232,6 +232,37 @@ paths:
               schema:
                 $ref: "#/components/schemas/UIConfig"
 
+  /api/me:
+    get:
+      summary: Who the request is authenticated as
+      description: >-
+        The web UI asks this without a token to find out whether the
+        browser's client certificate signs a user in. Tokens of
+        OIDC_READONLY_ISSUERS get 403.
+      operationId: getMe
+      tags: [ui]
+      responses:
+        "200":
+          description: The caller.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [name]
+                properties:
+                  name:
+                    type: string
+                    description: A display name; an API token's owner for a token.
+                    example: alice
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: The token may only look addresses up
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
   /api/streets:
     get:
       summary: List streets
@@ -2053,8 +2084,15 @@ paths:
         `new WebSocket(url, ["address-serv.v1", "bearer." + token])`.
 
 
+        A client certificate needs no token here either, but as a browser sends
+        it for any site, the handshake's Origin must then be this server's own
+        or listed by name in CORS_ALLOWED_ORIGINS (`*` doesn't count);
+        otherwise it answers 403.
+
+
         The server closes the connection with code 4001 when the token it was
-        opened with expires, and with 1013 (try again later) when the client
+        opened with expires, or every 15 minutes with a client certificate, to
+        check the user again, and with 1013 (try again later) when the client
         falls behind; reconnect in both cases.
       operationId: collectorEvents
       tags: [collectors]
@@ -2062,7 +2100,7 @@ paths:
         - name: Sec-WebSocket-Protocol
           in: header
           required: true
-          description: "`address-serv.v1`, and `bearer.<token>` unless an Authorization header is sent."
+          description: "`address-serv.v1`, and `bearer.<token>` unless an Authorization header is sent or a client certificate signs in."
           schema:
             type: string
           example: address-serv.v1, bearer.eyJhbGciOi...

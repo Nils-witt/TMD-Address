@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApiClient, ApiError, fetchUIConfig } from './ApiClient';
+import { ApiClient, ApiError, fetchUIConfig, probeCertificate } from './ApiClient';
 
 const json = (body: unknown, status = 200, contentType = 'application/json') =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': contentType } });
@@ -237,5 +237,56 @@ describe('fetchUIConfig', () => {
 
     await expect(fetchUIConfig()).resolves.toEqual(config);
     expect(fetchMock).toHaveBeenCalledWith('/ui-config');
+  });
+});
+
+describe('a session that ended while a request was under way', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('neither retries without a token nor ends the session that followed', async () => {
+    let token: string | null = 'old';
+    const onSessionExpired = vi.fn();
+    const fetchMock = vi.fn(async () => {
+      token = null;
+      return new Response('', { status: 401 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const api = new ApiClient({
+      getToken: () => token,
+      refreshSession: async () => true,
+      onSessionExpired,
+    });
+
+    await expect(api.listCities()).rejects.toBeInstanceOf(ApiError);
+
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(onSessionExpired).not.toHaveBeenCalled();
+  });
+});
+
+describe('probeCertificate', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const answer = (res: Response) => vi.stubGlobal('fetch', vi.fn().mockResolvedValue(res));
+
+  it('returns the account the certificate signs in', async () => {
+    answer(json({ name: 'ada' }));
+    await expect(probeCertificate()).resolves.toEqual({ status: 'accepted', username: 'ada' });
+  });
+
+  it('tells a certificate without an account from no certificate', async () => {
+    answer(json({ error: 'unknown client certificate user' }, 401));
+    await expect(probeCertificate()).resolves.toEqual({ status: 'unknown' });
+    answer(json({ error: 'missing Authorization header' }, 401));
+    await expect(probeCertificate()).resolves.toEqual({ status: 'none' });
+  });
+
+  it('rejects when the server cannot tell', async () => {
+    answer(json({ error: 'failed to check client certificate' }, 500));
+    await expect(probeCertificate()).rejects.toMatchObject({ status: 500 });
   });
 });
