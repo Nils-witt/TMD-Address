@@ -62,8 +62,8 @@ func refuseWrites(c *gin.Context) {
 // ProxyAuthConfig configures authentication by a reverse proxy, such as one
 // terminating mTLS: it verifies the client and names it in Header.
 type ProxyAuthConfig struct {
-	// Header names the client, e.g. X-SSL-Client-DN with the client
-	// certificate's subject DN. Empty disables proxy authentication.
+	// Header names the client, e.g. X-SSL-Client-CN with the client
+	// certificate's common name. Empty disables proxy authentication.
 	Header string
 	// TrustedProxies are the addresses Header is accepted from.
 	TrustedProxies []netip.Prefix
