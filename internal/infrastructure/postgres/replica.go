@@ -27,6 +27,8 @@ func ReplicaTables() replica.Tables {
 			// The settings and the runs' logs may hold credentials of the
 			// sources. A cache runs no collectors.
 			"collectors", "collector_runs",
+			// Personal data. A cache takes no client certificates.
+			"users",
 			"api_tokens", "mcp_tokens", "mcp_token_scopes", "goose_db_version", tokens.VersionTable,
 		},
 	}

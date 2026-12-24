@@ -4,7 +4,6 @@ import (
 	"crypto/rsa"
 	"net/http"
 	"net/http/httptest"
-	"net/netip"
 	"testing"
 	"time"
 
@@ -12,6 +11,7 @@ import (
 
 	"nilswitt.dev/tmd-kit/instance"
 	"nilswitt.dev/tmd-kit/oidcauth/oidctest"
+	"nilswitt.dev/tmd-kit/proxyauth"
 )
 
 const (
@@ -21,7 +21,6 @@ const (
 	audClaim             = "aud"
 	expClaim             = "exp"
 	issClaim             = "iss"
-	trustedPeer          = "10.1.2.3:4567"
 )
 
 // testSigner signs a token claiming issuer iss for aud with key.
@@ -38,7 +37,7 @@ type readOnlyTestIssuers struct {
 
 // readOnlyTestHandler is the auth chain of NewHandler around a handler that
 // answers 200 with the principal's subject in X-Subject.
-func readOnlyTestHandler(t *testing.T, proxy ProxyAuthConfig) (http.Handler, readOnlyTestIssuers) {
+func readOnlyTestHandler(t *testing.T, certificates proxyauth.Authenticator, users Users) (http.Handler, readOnlyTestIssuers) {
 	t.Helper()
 
 	readOnly := oidctest.New(t, testReadOnlyAudience)
@@ -61,13 +60,13 @@ func readOnlyTestHandler(t *testing.T, proxy ProxyAuthConfig) (http.Handler, rea
 		})
 	}
 
-	return serveGin(proxyAuthMiddleware(proxy), authMiddleware(oidc, fakeAPITokens{}, nil), requireReadAccess, gin.WrapH(inner)), iss
+	return serveGin(certificateMiddleware(certificates, proxyauth.MatchUsername, users), authMiddleware(oidc, fakeAPITokens{}, nil), recordSignIns(users), requireReadAccess, gin.WrapH(inner)), iss
 }
 
 func TestReadOnlyIssuer(t *testing.T) {
 	t.Parallel()
 
-	handler, iss := readOnlyTestHandler(t, ProxyAuthConfig{})
+	handler, iss := readOnlyTestHandler(t, proxyauth.Authenticator{}, nil)
 
 	full := iss.sign(iss.main, iss.mainKey, testAudience)
 	readOnly := iss.sign(iss.readOnly, iss.readOnlyKey, testReadOnlyAudience)
@@ -113,55 +112,6 @@ func TestReadOnlyIssuer(t *testing.T) {
 
 			if rec.Code != tt.want {
 				t.Fatalf("status = %d, want %d (body %s)", rec.Code, tt.want, rec.Body)
-			}
-		})
-	}
-}
-
-func TestProxyAuth(t *testing.T) {
-	t.Parallel()
-
-	const header, cn = "X-SSL-Client-CN", "alice"
-
-	handler, iss := readOnlyTestHandler(t, ProxyAuthConfig{
-		Header:         header,
-		TrustedProxies: []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("::1/128")},
-	})
-
-	tests := []struct {
-		name, method, path, remote, cn, token string
-		want                                  int
-		wantSubject                           string
-	}{
-		{"trusted proxy reads", http.MethodGet, pathCities, trustedPeer, cn, "", http.StatusOK, cn},
-		{"trusted IPv6 proxy", http.MethodGet, pathCities, "[::1]:4567", cn, "", http.StatusOK, cn},
-		{"trusted proxy is read-only", http.MethodPost, pathStreets, trustedPeer, cn, "", http.StatusForbidden, ""},
-		{"untrusted peer", http.MethodGet, pathCities, "192.0.2.1:4567", cn, "", http.StatusUnauthorized, ""},
-		{"no client named", http.MethodGet, pathCities, trustedPeer, "  ", "", http.StatusUnauthorized, ""},
-		{"bearer token wins", http.MethodPost, pathStreets, trustedPeer, cn, iss.sign(iss.main, iss.mainKey, testAudience), http.StatusOK, testSubject},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			req := httptest.NewRequestWithContext(t.Context(), tt.method, tt.path, nil)
-			req.RemoteAddr = tt.remote
-			req.Header.Set(header, tt.cn)
-
-			if tt.token != "" {
-				req.Header.Set("Authorization", "Bearer "+tt.token)
-			}
-
-			rec := httptest.NewRecorder()
-			handler.ServeHTTP(rec, req)
-
-			if rec.Code != tt.want {
-				t.Fatalf("status = %d, want %d (body %s)", rec.Code, tt.want, rec.Body)
-			}
-
-			if got := rec.Header().Get("X-Subject"); got != tt.wantSubject {
-				t.Fatalf("subject = %q, want %q", got, tt.wantSubject)
 			}
 		})
 	}

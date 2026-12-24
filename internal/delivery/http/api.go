@@ -13,6 +13,7 @@ import (
 	"nilswitt.dev/tmd-kit/buildinfo"
 	"nilswitt.dev/tmd-kit/health"
 	"nilswitt.dev/tmd-kit/instance"
+	"nilswitt.dev/tmd-kit/proxyauth"
 	"nilswitt.dev/tmd-kit/tokens/apitoken"
 	"nilswitt.dev/tmd-kit/tokens/tokenhttp"
 )
@@ -22,9 +23,14 @@ type Config struct {
 	// OIDC verifies bearer tokens issued by an OpenID Connect provider. API
 	// tokens are checked against the apitoken.Service passed to NewHandler.
 	OIDC TokenVerifier
-	// ProxyAuth authenticates the clients a trusted reverse proxy names,
-	// read-only.
-	ProxyAuth ProxyAuthConfig
+	// Certificates tells which requests a client certificate authenticates
+	// that a trusted reverse proxy verified; its zero value accepts none.
+	Certificates proxyauth.Authenticator
+	// CertificateMatch is the field of Users the certificate's name is in.
+	CertificateMatch proxyauth.Match
+	// Users are recorded as they sign in, and found by their certificates.
+	// Nil records none, and refuses every certificate.
+	Users Users
 	// CORSAllowedOrigins is "*" or a comma-separated list of the origins
 	// allowed to call the API from a browser.
 	CORSAllowedOrigins string
@@ -113,8 +119,9 @@ func NewHandler(
 	}
 
 	authed := engine.Group("",
-		proxyAuthMiddleware(cfg.ProxyAuth),
+		certificateMiddleware(cfg.Certificates, cfg.CertificateMatch, cfg.Users),
 		authMiddleware(cfg.OIDC, tokenAuth, cfg.Revocations),
+		recordSignIns(cfg.Users),
 		requireReadAccess,
 	)
 
@@ -187,7 +194,7 @@ func newEngine() *gin.Engine {
 	engine.UnescapePathValues = true
 	engine.Use(gin.Recovery())
 
-	// Nothing asks Gin for the client IP; proxy auth reads RemoteAddr against
+	// Nothing asks Gin for the client IP; proxyauth checks RemoteAddr against
 	// TRUSTED_PROXIES itself. Trusting none keeps c.ClientIP from ever
 	// believing a forwarded header.
 	_ = engine.SetTrustedProxies(nil)

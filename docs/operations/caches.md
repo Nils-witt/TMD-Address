@@ -23,7 +23,7 @@ Update the cloud first, then the caches: they exchange data only at the same dat
 
 ## What leaves the cloud
 
-`streets`, `house_numbers`, `geo_objects` and `provider_logouts`. The collectors stay, as their settings and logs may hold credentials, and so do all API tokens. An address keeps the ID of its collector. The list is `ReplicaTables` in `internal/infrastructure/postgres/replica.go`; the server refuses to start with a table that is not in it.
+`streets`, `house_numbers`, `geo_objects` and `provider_logouts`. The collectors stay, as their settings and logs may hold credentials, and so do all API tokens and the users known for client certificates, which a cache does not take. An address keeps the ID of its collector. The list is `ReplicaTables` in `internal/infrastructure/postgres/replica.go`; the server refuses to start with a table that is not in it.
 
 ## Monitoring
 

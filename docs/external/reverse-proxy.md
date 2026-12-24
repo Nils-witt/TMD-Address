@@ -15,7 +15,8 @@ bearer token.
   clients in that header (e.g. `X-SSL-Client-CN`), every proxy in front of
   tmd-address must set it itself or clear it. tmd-address only accepts it
   from `TRUSTED_PROXIES`, but a proxy listed there would otherwise forward a
-  client's own value.
+  client's own value. Overwrite it, don't append: a request with the header
+  twice names nobody.
 - **Pass WebSocket upgrades on `/api/collector-events`** with a long idle
   timeout (e.g. 1 h): the UI follows collector runs over it. The token travels
   in the `Sec-WebSocket-Protocol` header, so the proxy must pass that header
@@ -153,7 +154,24 @@ the CN, hence the `map` (in the `http` block). Don't match `CN=` anywhere in
 the subject: another attribute's value may contain it.
 
 Set `PROXY_AUTH_HEADER=X-SSL-Client-CN` and this proxy's address in
-`TRUSTED_PROXIES`. Such requests (without a bearer token) are read-only. List
-the SPA's origin in `CORS_ALLOWED_ORIGINS` (not `*`), since the browser sends
-the certificate with credentialed requests. The SPA reaches this host as
-`mtlsAddressBaseUrl`.
+`TRUSTED_PROXIES`. List the SPA's origin in `CORS_ALLOWED_ORIGINS` (not `*`),
+since the browser sends the certificate with credentialed requests. The SPA
+reaches this host as `mtlsAddressBaseUrl`.
+
+- The common name names a user, ignoring case, and the client may do
+  everything they may, with `ADMIN_GROUP` membership as of their last access
+  token. Only token management refuses certificates.
+- tmd-address knows the users who signed in here with the provider before. The
+  tokens of `OIDC_READONLY_ISSUERS`, such as those Universam's SPA sends, don't
+  count, so let certificate users sign in once at `/ui/`. An unknown name gets
+  401, and so does one that several users have.
+- With `PROXY_AUTH_MATCH=email` the common name is compared with the users'
+  email addresses instead. Every address must be unique, and users should not
+  be able to change their own.
+- A user disabled in the directory gets 401 until they sign in here
+  again. This needs `AMQP_URL`; without it, revoke the certificate at
+  the proxy.
+- A bearer token in the request wins over the certificate, and a rejected one
+  doesn't fall back to it.
+- A browser sends the certificate by itself, so a write it sends for another
+  site gets 401, unless the site is in `CORS_ALLOWED_ORIGINS`.

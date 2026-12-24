@@ -207,6 +207,23 @@ Table provider_logouts {
   Note: 'Back-channel logouts of the OpenID provider, received here or announced by another service. announced_at NULL: still to announce (outbox).'
 }
 
+Table users {
+  subject text [pk]
+  username text [not null]
+  email text [not null]
+  name text [not null]
+  groups "text[]" [not null]
+  signed_in_at timestamptz [not null, note: 'When the newest access token was issued']
+  disabled_at timestamptz [note: 'Disabled in the directory, until a newer access token']
+
+  indexes {
+    `lower(username)` [name: 'idx_users_username']
+    `lower(email)` [name: 'idx_users_email']
+  }
+
+  Note: 'Who signed in with a full-access token, for the client certificates that name them.'
+}
+
 // ---- relationships ----
 
 Ref: streets.collector_id > collectors.id [delete: set null]
@@ -234,4 +251,5 @@ TableGroup auth {
   mcp_tokens
   mcp_token_scopes
   provider_logouts
+  users
 }

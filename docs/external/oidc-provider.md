@@ -14,5 +14,5 @@ Register `OIDC_CLIENT_ID` as a **public** client (no secret) for the authorizati
 | Access token of `OIDC_ISSUER` or an `OIDC_TRUSTED_ISSUERS` issuer, for `OIDC_AUDIENCE` | Full access to the data |
 | Member of `ADMIN_GROUP` | Also collectors and the API tokens of service accounts |
 | Access token of an `OIDC_READONLY_ISSUERS` issuer, any audience | GET on the address lookups only (`/api/streets`, `/api/house-numbers`, `/api/cities`, `/api/districts`, `/api/geo-objects`, `/api/reverse`, `/api/addresses/search`, `/api/suggest/*`); anything else answers 403. In the TMD stack, Universam's (the SPA's) issuer |
-| Request from one of `TRUSTED_PROXIES` naming its client in `PROXY_AUTH_HEADER` | The same read-only lookups, for clients an mTLS proxy verified ([Reverse proxy](reverse-proxy.md)) |
+| Request from one of `TRUSTED_PROXIES` naming its client in `PROXY_AUTH_HEADER` | Everything the named user may do, except token management; 401 for a name that never signed in here ([Reverse proxy](reverse-proxy.md)) |
 | API token `tmd_address_api_…` | Its owner's access ([API and tokens](../user/api.md)) |

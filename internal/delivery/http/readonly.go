@@ -2,7 +2,6 @@ package http
 
 import (
 	"net/http"
-	"net/netip"
 	"path"
 	"slices"
 	"strings"
@@ -56,55 +55,5 @@ func refuseWrites(c *gin.Context) {
 
 	if !read {
 		c.Abort()
-	}
-}
-
-// ProxyAuthConfig configures authentication by a reverse proxy, such as one
-// terminating mTLS: it verifies the client and names it in Header.
-type ProxyAuthConfig struct {
-	// Header names the client, e.g. X-SSL-Client-CN with the client
-	// certificate's common name. Empty disables proxy authentication.
-	Header string
-	// TrustedProxies are the addresses Header is accepted from.
-	TrustedProxies []netip.Prefix
-}
-
-// trusted reports whether remoteAddr, a request's RemoteAddr, is one of the
-// trusted proxies.
-func (c ProxyAuthConfig) trusted(remoteAddr string) bool {
-	ap, err := netip.ParseAddrPort(remoteAddr)
-	if err != nil {
-		return false
-	}
-
-	addr := ap.Addr().Unmap()
-
-	return slices.ContainsFunc(c.TrustedProxies, func(p netip.Prefix) bool { return p.Contains(addr) })
-}
-
-// proxyAuthMiddleware authenticates a request without a bearer token as the
-// client a trusted proxy names in cfg.Header, read-only. The header is
-// dropped from other peers, so it cannot be forged around the proxy.
-func proxyAuthMiddleware(cfg ProxyAuthConfig) gin.HandlerFunc {
-	return func(c *gin.Context) {
-		if cfg.Header == "" {
-			return
-		}
-
-		r := c.Request
-		if !cfg.trusted(r.RemoteAddr) {
-			r.Header.Del(cfg.Header)
-			return
-		}
-
-		// A bearer token says more than the proxy: it may grant writes.
-		_, wsToken := webSocketToken(r)
-
-		name := strings.TrimSpace(r.Header.Get(cfg.Header))
-		if name == "" || r.Header.Get("Authorization") != "" || wsToken {
-			return
-		}
-
-		setPrincipal(c, principal{Subject: name, Name: name, ReadOnly: true})
 	}
 }

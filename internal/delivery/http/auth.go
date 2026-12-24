@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/coreos/go-oidc/v3/oidc"
@@ -13,6 +14,8 @@ import (
 	kitauth "nilswitt.dev/tmd-kit/auth"
 	"nilswitt.dev/tmd-kit/oidcauth"
 	"nilswitt.dev/tmd-kit/tokens"
+
+	"nilswitt.dev/tmd-address/internal/domain"
 )
 
 type contextKey string
@@ -39,12 +42,27 @@ type principal struct {
 	// than an OIDC token.
 	APIToken *tokens.Token
 	// OIDC is the verified OIDC token's principal; nil for API tokens and
-	// proxy-authenticated clients.
+	// client certificates.
 	OIDC *oidcauth.Principal
+	// CertificateUser is the user a client certificate names; nil for
+	// tokens.
+	CertificateUser *domain.User
 	// ReadOnly principals may only look addresses up (see readOnlyRoutes):
-	// OIDC tokens from a read-only issuer, and clients a trusted proxy
-	// authenticated.
+	// OIDC tokens from a read-only issuer.
 	ReadOnly bool
+}
+
+// inGroup reports whether p is in group: as the access token says, or for a
+// client certificate as the user's newest one did. API tokens carry no groups.
+func (p principal) inGroup(group string) bool {
+	switch {
+	case p.OIDC != nil:
+		return p.OIDC.InGroup(group)
+	case p.CertificateUser != nil:
+		return slices.Contains(p.CertificateUser.Groups, group)
+	default:
+		return false
+	}
 }
 
 // principalFrom returns the principal authMiddleware stored in ctx.
@@ -70,7 +88,7 @@ type apiTokenAuthenticator interface {
 // (revoked, nil for none) is refused.
 func authMiddleware(verifier TokenVerifier, apiTokens apiTokenAuthenticator, revoked TokenRevocations) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		// Authenticated by a trusted proxy already.
+		// Authenticated by a client certificate already.
 		if _, ok := principalFrom(c.Request.Context()); ok {
 			return
 		}
@@ -110,8 +128,8 @@ func authMiddleware(verifier TokenVerifier, apiTokens apiTokenAuthenticator, rev
 // setPrincipal stores p in the request's context, where principalFrom finds
 // it. The request context rather than c.Set, so code given only a
 // context.Context, such as a store call, could see it too. The tmd-kit
-// principal goes along for the token routes (tokenhttp); a client a proxy
-// authenticated gets none, as it is neither.
+// principal goes along for the token routes (tokenhttp); a client
+// certificate gets none, so they refuse it.
 func setPrincipal(c *gin.Context, p principal) {
 	ctx := context.WithValue(c.Request.Context(), principalContextKey, p)
 	if kp, ok := p.kit(); ok {

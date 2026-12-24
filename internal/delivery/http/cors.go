@@ -8,20 +8,26 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+// AllowedOrigins splits CORS_ALLOWED_ORIGINS, a comma-separated list.
+func AllowedOrigins(list string) []string {
+	origins := []string{}
+
+	for o := range strings.SplitSeq(list, ",") {
+		if o = strings.TrimSuffix(strings.TrimSpace(o), "/"); o != "" {
+			origins = append(origins, o)
+		}
+	}
+
+	return origins
+}
+
 // corsMiddleware lets the browsers of allowedOrigins call the API:
 // "*" for any origin, or a comma-separated list of origins. A listed origin
 // is echoed with Access-Control-Allow-Credentials, as a browser sends its
 // client certificate cross-origin only with credentials, and is never
 // allowed together with "*".
 func corsMiddleware(allowedOrigins string) gin.HandlerFunc {
-	var origins []string
-
-	for o := range strings.SplitSeq(allowedOrigins, ",") {
-		if o = strings.TrimSuffix(strings.TrimSpace(o), "/"); o != "" {
-			origins = append(origins, o)
-		}
-	}
-
+	origins := AllowedOrigins(allowedOrigins)
 	anyOrigin := slices.Contains(origins, "*")
 
 	return func(c *gin.Context) {

@@ -44,6 +44,7 @@ services:
       SERVICE_TOKEN_TTL: ${SERVICE_TOKEN_TTL:-168h}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-*}
       PROXY_AUTH_HEADER: ${PROXY_AUTH_HEADER:-}
+      PROXY_AUTH_MATCH: ${PROXY_AUTH_MATCH:-username}
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
       ADMIN_GROUP: ${ADMIN_GROUP:-}
       # The binary is /address, so its collectors folder is /collectors.
