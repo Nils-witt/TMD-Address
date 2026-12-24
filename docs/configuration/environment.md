@@ -9,6 +9,8 @@ with an error that names it. A value that doesn't parse, such as a number
 written as a word, names the setting's Go field and quotes the value. The
 server takes no command-line arguments other than `healthcheck`.
 
+At startup the server logs every variable it reads, one `config` record each at level `info`, with its value or the default that applies. Secrets are masked: passwords in URLs, and variables named `*_SECRET`, `*_TOKEN`, `*_PASSWORD` or `*_KEY`, show at most their last five characters.
+
 | Variable | Default | Description |
 | --- | --- | --- |
 | `HTTP_ADDR` | `:8080` | Listen address, `host:port` |
