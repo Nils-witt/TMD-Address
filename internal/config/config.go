@@ -103,7 +103,7 @@ func (o OIDC) Options() oidcauth.Options {
 
 // ProxyAuth lets a trusted reverse proxy name a verified client, read-only.
 type ProxyAuth struct {
-	// Header names the client, e.g. an mTLS proxy's X-SSL-Client-DN. Empty
+	// Header names the client, e.g. an mTLS proxy's X-SSL-Client-CN. Empty
 	// turns proxy authentication off.
 	Header string `env:"PROXY_AUTH_HEADER"`
 	// TrustedProxies are the addresses Header is accepted from.

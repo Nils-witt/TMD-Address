@@ -121,7 +121,7 @@ func TestLoadRejects(t *testing.T) {
 		{"bad log level", with(map[string]string{"LOG_LEVEL": "loud"}), `"Level"`},
 		{"bad log format", with(map[string]string{"LOG_FORMAT": "xml"}), "Format"},
 		{"read-only issuer is the issuer", with(map[string]string{keyReadOnly: testIssuer}), keyReadOnly},
-		{"proxy header without proxies", with(map[string]string{"PROXY_AUTH_HEADER": "X-SSL-Client-DN"}), "TRUSTED_PROXIES"},
+		{"proxy header without proxies", with(map[string]string{"PROXY_AUTH_HEADER": "X-SSL-Client-CN"}), "TRUSTED_PROXIES"},
 		{"bad proxy", with(map[string]string{keyTrustedProxies: "proxy.example"}), "proxy.example"},
 		{"zero retention", with(map[string]string{"OIDC_LOGOUT_RETENTION": "0s"}), "OIDC_LOGOUT_RETENTION"},
 		{"bad AMQP URL", with(map[string]string{"AMQP_URL": "http://broker"}), "AMQP_URL"},
@@ -226,7 +226,7 @@ func TestLoadParses(t *testing.T) {
 		"LOG_LEVEL":             "debug",
 		"LOG_FORMAT":            "text",
 		keyTrustedProxies:       "10.0.0.5, 192.168.1.0/16 ::ffff:10.0.0.6",
-		"PROXY_AUTH_HEADER":     " X-SSL-Client-DN ",
+		"PROXY_AUTH_HEADER":     " X-SSL-Client-CN ",
 		keyDiscoverySecret:      testSecret,
 		keyServiceURL:           "http://address:8080",
 		"SERVICE_TOKEN_CLIENTS": "tiles, units,",
@@ -255,7 +255,7 @@ func TestLoadParses(t *testing.T) {
 		t.Errorf("TrustedProxies = %v, want %v", c.ProxyAuth.TrustedProxies, wantProxies)
 	}
 
-	if c.ProxyAuth.Header != "X-SSL-Client-DN" {
+	if c.ProxyAuth.Header != "X-SSL-Client-CN" {
 		t.Errorf("Header = %q", c.ProxyAuth.Header)
 	}
 

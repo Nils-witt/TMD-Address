@@ -121,7 +121,7 @@ func TestReadOnlyIssuer(t *testing.T) {
 func TestProxyAuth(t *testing.T) {
 	t.Parallel()
 
-	const header, dn = "X-SSL-Client-DN", "CN=alice,O=Example"
+	const header, cn = "X-SSL-Client-CN", "alice"
 
 	handler, iss := readOnlyTestHandler(t, ProxyAuthConfig{
 		Header:         header,
@@ -129,16 +129,16 @@ func TestProxyAuth(t *testing.T) {
 	})
 
 	tests := []struct {
-		name, method, path, remote, dn, token string
+		name, method, path, remote, cn, token string
 		want                                  int
 		wantSubject                           string
 	}{
-		{"trusted proxy reads", http.MethodGet, pathCities, trustedPeer, dn, "", http.StatusOK, dn},
-		{"trusted IPv6 proxy", http.MethodGet, pathCities, "[::1]:4567", dn, "", http.StatusOK, dn},
-		{"trusted proxy is read-only", http.MethodPost, pathStreets, trustedPeer, dn, "", http.StatusForbidden, ""},
-		{"untrusted peer", http.MethodGet, pathCities, "192.0.2.1:4567", dn, "", http.StatusUnauthorized, ""},
+		{"trusted proxy reads", http.MethodGet, pathCities, trustedPeer, cn, "", http.StatusOK, cn},
+		{"trusted IPv6 proxy", http.MethodGet, pathCities, "[::1]:4567", cn, "", http.StatusOK, cn},
+		{"trusted proxy is read-only", http.MethodPost, pathStreets, trustedPeer, cn, "", http.StatusForbidden, ""},
+		{"untrusted peer", http.MethodGet, pathCities, "192.0.2.1:4567", cn, "", http.StatusUnauthorized, ""},
 		{"no client named", http.MethodGet, pathCities, trustedPeer, "  ", "", http.StatusUnauthorized, ""},
-		{"bearer token wins", http.MethodPost, pathStreets, trustedPeer, dn, iss.sign(iss.main, iss.mainKey, testAudience), http.StatusOK, testSubject},
+		{"bearer token wins", http.MethodPost, pathStreets, trustedPeer, cn, iss.sign(iss.main, iss.mainKey, testAudience), http.StatusOK, testSubject},
 	}
 
 	for _, tt := range tests {
@@ -147,7 +147,7 @@ func TestProxyAuth(t *testing.T) {
 
 			req := httptest.NewRequestWithContext(t.Context(), tt.method, tt.path, nil)
 			req.RemoteAddr = tt.remote
-			req.Header.Set(header, tt.dn)
+			req.Header.Set(header, tt.cn)
 
 			if tt.token != "" {
 				req.Header.Set("Authorization", "Bearer "+tt.token)

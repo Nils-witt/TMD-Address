@@ -2181,7 +2181,8 @@ components:
         /api/geo-objects, /api/reverse, /api/addresses/search, /api/suggest
         and the routes below them); anything else answers 403. So is a
         request without a token from one of TRUSTED_PROXIES that names its
-        client in PROXY_AUTH_HEADER, such as a proxy terminating mTLS.
+        client in PROXY_AUTH_HEADER, such as a proxy terminating mTLS that
+        passes the client certificate's common name.
 
   schemas:
     District:

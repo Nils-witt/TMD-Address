@@ -12,7 +12,7 @@ bearer token.
   (`<base URL>/ui/callback`, `<base URL>/ui/login`) and the back-channel
   logout URL (`<base URL>/auth/backchannel-logout`) must be `https://`.
 - **Never pass `PROXY_AUTH_HEADER` from a client.** If an mTLS proxy names
-  clients in that header (e.g. `X-SSL-Client-DN`), every proxy in front of
+  clients in that header (e.g. `X-SSL-Client-CN`), every proxy in front of
   tmd-address must set it itself or clear it. tmd-address only accepts it
   from `TRUSTED_PROXIES`, but a proxy listed there would otherwise forward a
   client's own value.
@@ -85,7 +85,7 @@ server {
     proxy_set_header X-Forwarded-Proto $scheme;
     proxy_set_header Upgrade           $http_upgrade;
     proxy_set_header Connection        $connection_upgrade;
-    proxy_set_header X-SSL-Client-DN   "";   # never from the client
+    proxy_set_header X-SSL-Client-CN   "";   # never from the client
     proxy_read_timeout 300s;                 # imports and exports
 
     location = /auth/backchannel-logout {
@@ -118,7 +118,7 @@ server {
 
 With Traefik (as in the TMD compose stack), Traefik sets the forwarded headers
 and passes WebSockets itself; add a `rateLimit` middleware, a `headers`
-middleware that clears `X-SSL-Client-DN` and sends HSTS, and raise the
+middleware that clears `X-SSL-Client-CN` and sends HSTS, and raise the
 entrypoint's `respondingTimeouts.readTimeout` for large imports.
 
 ## Client certificates (mTLS)
@@ -127,6 +127,13 @@ Universam users who sign in with a client certificate reach tmd-address
 through a proxy that verifies the certificate and names the client:
 
 ```nginx
+# The CN alone. $ssl_client_s_dn starts with the most specific attribute; a
+# subject that doesn't start with a plain CN names nobody.
+map $ssl_client_s_dn $ssl_client_cn {
+    default "";
+    "~^CN=(?<cn>[^,+\x5c]+)(?:[,+]|$)" $cn;
+}
+
 server {
     listen 443 ssl;
     server_name mtls.address.example.com;
@@ -134,13 +141,18 @@ server {
     ssl_client_certificate /etc/nginx/client-ca.pem;
 
     location / {
-        proxy_set_header X-SSL-Client-DN $ssl_client_s_dn;  # always overwritten
+        proxy_set_header X-SSL-Client-CN $ssl_client_cn;  # always overwritten
         proxy_pass http://address:8080;
     }
 }
 ```
 
-Set `PROXY_AUTH_HEADER=X-SSL-Client-DN` and this proxy's address in
+The header carries the bare common name (`alice`), not the subject DN
+(`CN=alice,O=Example`), which is not parsed. nginx has no variable for
+the CN, hence the `map` (in the `http` block). Don't match `CN=` anywhere in
+the subject: another attribute's value may contain it.
+
+Set `PROXY_AUTH_HEADER=X-SSL-Client-CN` and this proxy's address in
 `TRUSTED_PROXIES`. Such requests (without a bearer token) are read-only. List
 the SPA's origin in `CORS_ALLOWED_ORIGINS` (not `*`), since the browser sends
 the certificate with credentialed requests. The SPA reaches this host as
