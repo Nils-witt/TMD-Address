@@ -122,6 +122,7 @@ func TestLoadRejects(t *testing.T) {
 		{"bad log format", with(map[string]string{"LOG_FORMAT": "xml"}), "Format"},
 		{"read-only issuer is the issuer", with(map[string]string{keyReadOnly: testIssuer}), keyReadOnly},
 		{"proxy header without proxies", with(map[string]string{"PROXY_AUTH_HEADER": "X-SSL-Client-CN"}), "TRUSTED_PROXIES"},
+		{"unknown certificate match", with(map[string]string{"PROXY_AUTH_MATCH": "mail"}), "PROXY_AUTH_MATCH"},
 		{"bad proxy", with(map[string]string{keyTrustedProxies: "proxy.example"}), "proxy.example"},
 		{"zero retention", with(map[string]string{"OIDC_LOGOUT_RETENTION": "0s"}), "OIDC_LOGOUT_RETENTION"},
 		{"bad AMQP URL", with(map[string]string{"AMQP_URL": "http://broker"}), "AMQP_URL"},

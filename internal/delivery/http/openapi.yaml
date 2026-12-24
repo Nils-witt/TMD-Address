@@ -2179,10 +2179,14 @@ components:
         audience, is read-only: it may only GET the address lookups
         (/api/streets, /api/house-numbers, /api/cities, /api/districts,
         /api/geo-objects, /api/reverse, /api/addresses/search, /api/suggest
-        and the routes below them); anything else answers 403. So is a
-        request without a token from one of TRUSTED_PROXIES that names its
+        and the routes below them); anything else answers 403.
+
+        A request without a token from one of TRUSTED_PROXIES that names its
         client in PROXY_AUTH_HEADER, such as a proxy terminating mTLS that
-        passes the client certificate's common name.
+        passes the client certificate's common name, acts as the user of that
+        name, except at the token routes. A name that never signed in here
+        answers 401, and so does a browser's write from a site not in
+        CORS_ALLOWED_ORIGINS.
 
   schemas:
     District:

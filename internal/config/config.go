@@ -6,13 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"net/netip"
 	"net/url"
 	"os"
 	"slices"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/caarlos0/env/v11"
 	"github.com/joho/godotenv"
@@ -20,6 +18,7 @@ import (
 	"nilswitt.dev/tmd-kit/instance"
 	"nilswitt.dev/tmd-kit/logging"
 	"nilswitt.dev/tmd-kit/oidcauth"
+	"nilswitt.dev/tmd-kit/proxyauth"
 	"nilswitt.dev/tmd-kit/servicebus"
 )
 
@@ -35,10 +34,11 @@ type Config struct {
 	AdminGroup string `env:"ADMIN_GROUP"`
 
 	// Log is LOG_LEVEL and LOG_FORMAT.
-	Log        logging.Config
-	Database   Database
-	OIDC       OIDC
-	ProxyAuth  ProxyAuth
+	Log      logging.Config
+	Database Database
+	OIDC     OIDC
+	// ProxyAuth accepts the client certificates an mTLS proxy verified.
+	ProxyAuth  proxyauth.Config
 	Logout     Logout
 	Discovery  Discovery
 	Collectors Collectors
@@ -99,15 +99,6 @@ func (o OIDC) Options() oidcauth.Options {
 	}
 
 	return opts
-}
-
-// ProxyAuth lets a trusted reverse proxy name a verified client, read-only.
-type ProxyAuth struct {
-	// Header names the client, e.g. an mTLS proxy's X-SSL-Client-CN. Empty
-	// turns proxy authentication off.
-	Header string `env:"PROXY_AUTH_HEADER"`
-	// TrustedProxies are the addresses Header is accepted from.
-	TrustedProxies Prefixes `env:"TRUSTED_PROXIES"`
 }
 
 // Logout shares OpenID Connect back-channel logouts with the other services
@@ -202,7 +193,6 @@ func (c *Config) normalize() {
 	c.OIDC.ReadOnlyIssuers = trimList(c.OIDC.ReadOnlyIssuers)
 	c.OIDC.Scopes = trimList(c.OIDC.Scopes)
 	c.OIDC.LogoutAudience = strings.TrimSpace(c.OIDC.LogoutAudience)
-	c.ProxyAuth.Header = strings.TrimSpace(c.ProxyAuth.Header)
 	c.Logout.AMQPURL = strings.TrimSpace(c.Logout.AMQPURL)
 	c.Logout.Exchange = strings.TrimSpace(c.Logout.Exchange)
 	c.Logout.Queue = strings.TrimSpace(c.Logout.Queue)
@@ -219,11 +209,7 @@ func (c *Config) Validate() error {
 		return fmt.Errorf("HTTP_ADDR %q must be host:port, e.g. :8080: %w", c.HTTPAddr, err)
 	}
 
-	if c.ProxyAuth.Header != "" && len(c.ProxyAuth.TrustedProxies) == 0 {
-		return errors.New("PROXY_AUTH_HEADER requires TRUSTED_PROXIES: the header is only accepted from trusted proxies")
-	}
-
-	for _, validate := range []func() error{c.OIDC.validate, c.Logout.validate, c.Discovery.validate, c.Collectors.validate, c.Instance.Validate} {
+	for _, validate := range []func() error{c.ProxyAuth.Validate, c.OIDC.validate, c.Logout.validate, c.Discovery.validate, c.Collectors.validate, c.Instance.Validate} {
 		if err := validate(); err != nil {
 			return err
 		}
@@ -330,38 +316,6 @@ func obsoleteIn(environ map[string]string) []string {
 	slices.Sort(found)
 
 	return found
-}
-
-// Prefixes is a list of IP addresses and CIDR subnets, separated by commas
-// or white space. A bare address is a single-host subnet.
-type Prefixes []netip.Prefix
-
-// UnmarshalText implements encoding.TextUnmarshaler.
-func (p *Prefixes) UnmarshalText(text []byte) error {
-	var prefixes Prefixes
-
-	for _, v := range splitList(string(text)) {
-		prefix, err := netip.ParsePrefix(v)
-		if err != nil {
-			addr, aerr := netip.ParseAddr(v)
-			if aerr != nil {
-				return fmt.Errorf("%q is neither an IP address nor a CIDR", v)
-			}
-
-			addr = addr.Unmap()
-			prefix = netip.PrefixFrom(addr, addr.BitLen())
-		}
-
-		prefixes = append(prefixes, prefix.Masked())
-	}
-
-	*p = prefixes
-
-	return nil
-}
-
-func splitList(s string) []string {
-	return strings.FieldsFunc(s, func(r rune) bool { return r == ',' || unicode.IsSpace(r) })
 }
 
 func trimList(items []string) []string {

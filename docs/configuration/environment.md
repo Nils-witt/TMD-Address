@@ -26,9 +26,10 @@ server takes no command-line arguments other than `healthcheck`.
 | `OIDC_LOGOUT_AUDIENCE` | same as `OIDC_CLIENT_ID` | `aud` of the provider's logout tokens (back-channel logout URL `<base URL>/auth/backchannel-logout`) |
 | `OIDC_LOGOUT_RETENTION` | `24h` | How long a logout is remembered; longer than access tokens live |
 | `CORS_ALLOWED_ORIGINS` | `*` | Browser origins allowed to call the API, comma-separated; list them for credentialed (client certificate) requests |
-| `PROXY_AUTH_HEADER` | empty (off) | Header in which an mTLS proxy names a verified client by its certificate's common name (the CN alone, not the subject DN), e.g. `X-SSL-Client-CN`; such requests are read-only. Requires `TRUSTED_PROXIES` |
+| `PROXY_AUTH_HEADER` | empty (off) | Header in which an mTLS proxy names a verified client by its certificate's common name (the CN alone, not the subject DN), e.g. `X-SSL-Client-CN`; such requests act as the user it names. Requires `TRUSTED_PROXIES` |
+| `PROXY_AUTH_MATCH` | `username` | What that common name is compared with, ignoring case: the `username` or `email` of the users who signed in here, as in their last access token |
 | `TRUSTED_PROXIES` | empty | IPs/CIDRs of proxies whose `PROXY_AUTH_HEADER` is accepted |
-| `AMQP_URL` | empty (off) | RabbitMQ for shared logouts, service discovery and revoking the tokens of disabled users |
+| `AMQP_URL` | empty (off) | RabbitMQ for shared logouts, service discovery and shutting out disabled users (tokens and client certificates) |
 | `AMQP_LOGOUT_EXCHANGE` | `oidc.logout` | Fanout exchange of the logouts; the same in every service |
 | `AMQP_LOGOUT_QUEUE` | `oidc.logout.address` | This service's durable queue |
 | `SERVICE_DISCOVERY_SECRET` | empty (off) | Secret shared by the TMD services, at least 32 bytes |

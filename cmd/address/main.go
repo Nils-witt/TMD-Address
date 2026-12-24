@@ -26,6 +26,7 @@ import (
 	"nilswitt.dev/tmd-kit/health"
 	"nilswitt.dev/tmd-kit/logging"
 	"nilswitt.dev/tmd-kit/oidcauth"
+	"nilswitt.dev/tmd-kit/proxyauth"
 	"nilswitt.dev/tmd-kit/tokens/apitoken"
 )
 
@@ -80,8 +81,8 @@ func warnAboutConfig(cfg *config.Config) {
 		slog.Warn("ADMIN_GROUP is unset; nobody can manage collectors or service account tokens")
 	}
 
-	if cfg.ProxyAuth.Header != "" {
-		slog.Info("proxy authentication enabled for TRUSTED_PROXIES, read-only")
+	if cfg.ProxyAuth.Enabled() {
+		slog.Info("client certificates accepted from TRUSTED_PROXIES")
 	}
 }
 
@@ -140,12 +141,19 @@ func run(cfg *config.Config) error {
 		return fmt.Errorf("failed to load web UI: %w", err)
 	}
 
+	certificates, err := proxyauth.New(cfg.ProxyAuth, httpdelivery.AllowedOrigins(cfg.CORSAllowedOrigins))
+	if err != nil {
+		return fmt.Errorf("client certificates: %w", err)
+	}
+
 	ready := health.NewReadiness(host, health.Check{Name: "database", Check: pingDatabase(db)})
 
 	handler := httpdelivery.NewHandler(
 		httpdelivery.Config{
 			OIDC:               verifier,
-			ProxyAuth:          httpdelivery.ProxyAuthConfig{Header: cfg.ProxyAuth.Header, TrustedProxies: cfg.ProxyAuth.TrustedProxies},
+			Certificates:       certificates,
+			CertificateMatch:   cfg.ProxyAuth.Match,
+			Users:              certificateUsers(db, node.ReadOnly()),
 			CORSAllowedOrigins: cfg.CORSAllowedOrigins,
 			Suggest:            postgres.NewSuggestStore(db),
 			Transfer:           postgres.NewTransferStore(db),
@@ -178,6 +186,16 @@ func run(cfg *config.Config) error {
 	}
 
 	return serve(ctx, server, ready)
+}
+
+// certificateUsers returns the users client certificates may name. A read-only
+// cache has none: it doesn't get them from the cloud, and records none.
+func certificateUsers(db *pgxpool.Pool, readOnly bool) httpdelivery.Users {
+	if readOnly {
+		return nil
+	}
+
+	return postgres.NewUserStore(db)
 }
 
 // openDatabase connects to the database at url and migrates it. The caller

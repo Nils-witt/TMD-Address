@@ -22,5 +22,5 @@ Create the `cube` and `earthdistance` extensions once as a superuser before the 
 With `AMQP_URL` set, the server:
 
 - shares back-channel logouts with the other services on the fanout exchange `AMQP_LOGOUT_EXCHANGE` (`oidc.logout`), from its durable queue `AMQP_LOGOUT_QUEUE`;
-- revokes the API tokens of users the API's directory sync disables (fanout exchange `tmd.users`);
+- revokes the API tokens, and refuses the client certificates, of users the API's directory sync disables (fanout exchange `tmd.users`);
 - with `SERVICE_DISCOVERY_SECRET` and `SERVICE_URL`, announces itself on the topic exchange `tmd.services` and hands the services in `SERVICE_TOKEN_CLIENTS` (the tile server) an API token valid for `SERVICE_TOKEN_TTL`.

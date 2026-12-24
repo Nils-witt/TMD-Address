@@ -19,7 +19,7 @@ func requireAdminGroup(group string) gin.HandlerFunc {
 			writeError(c, http.StatusForbidden, "managing collectors is disabled: set ADMIN_GROUP")
 		case p.APIToken != nil:
 			writeError(c, http.StatusForbidden, "API tokens cannot manage collectors")
-		case p.OIDC == nil || !p.OIDC.InGroup(group):
+		case !p.inGroup(group):
 			writeError(c, http.StatusForbidden, fmt.Sprintf("managing collectors requires membership in the group %q", group))
 		}
 	}
