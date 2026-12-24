@@ -125,7 +125,9 @@ entrypoint's `respondingTimeouts.readTimeout` for large imports.
 ## Client certificates (mTLS)
 
 Universam users who sign in with a client certificate reach tmd-address
-through a proxy that verifies the certificate and names the client:
+through a proxy that verifies the certificate and names the client. The web
+UI, opened at that proxy's `/ui/`, signs them in with the certificate too,
+without the provider:
 
 ```nginx
 # The CN alone. $ssl_client_s_dn starts with the most specific attribute; a
@@ -142,7 +144,12 @@ server {
     ssl_client_certificate /etc/nginx/client-ca.pem;
 
     location / {
+        proxy_set_header Host $host;
         proxy_set_header X-SSL-Client-CN $ssl_client_cn;  # always overwritten
+        proxy_http_version 1.1;                           # WebSocket (/api/collector-events)
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;  # the map in the example above
+        proxy_read_timeout 300s;
         proxy_pass http://address:8080;
     }
 }
@@ -160,7 +167,13 @@ reaches this host as `mtlsAddressBaseUrl`.
 
 - The common name names a user, ignoring case, and the client may do
   everything they may, with `ADMIN_GROUP` membership as of their last access
-  token. Only token management refuses certificates.
+  token. Only token management refuses certificates; in the web UI it asks for
+  a sign-in with the provider.
+- `/api/collector-events`, a WebSocket, accepts a certificate only from the
+  server's own origin or one listed by name in `CORS_ALLOWED_ORIGINS`; `*`
+  doesn't count there. Pass the client's `Host` on unchanged, as above: the
+  origin is compared with it. The connection closes every 15 minutes, and the
+  UI reconnects, so the user is checked again.
 - tmd-address knows the users who signed in here with the provider before. The
   tokens of `OIDC_READONLY_ISSUERS`, such as those Universam's SPA sends, don't
   count, so let certificate users sign in once at `/ui/`. An unknown name gets

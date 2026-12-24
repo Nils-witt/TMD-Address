@@ -38,7 +38,8 @@ const EVENTS_PROTOCOL = 'address-serv.v1';
 const TOKEN_PROTOCOL_PREFIX = 'bearer.';
 
 /** Close code of /api/collector-events once the token it was opened with
- * expires; reconnecting picks up the renewed one. */
+ * expires, or a client certificate is due for another check; reconnecting
+ * picks up the renewed token. */
 export const EVENTS_CLOSE_TOKEN_EXPIRED = 4001;
 
 export class ApiError extends Error {
@@ -57,7 +58,8 @@ export interface ApiClientOptions {
    * picked up without recreating the client. */
   getToken: () => string | null;
   /** Renews the session after a 401. Resolves true if a new token is in
-   * place, false if the session can't be renewed. */
+   * place, false if the session can't be renewed; rejects on a transient
+   * failure (offline), which leaves the session alone. */
   refreshSession?: () => Promise<boolean>;
   /** Called when the server rejects the session and it can't be renewed. */
   onSessionExpired?: () => void;
@@ -108,6 +110,27 @@ export async function fetchUIConfig(): Promise<UIConfig> {
   return (await res.json()) as UIConfig;
 }
 
+/** Whether the server takes the browser's client certificate for a sign-in:
+ * for the user `username`, for no user it knows, or not at all (no
+ * certificate, or no proxy that verifies one). */
+export type CertificateProbe =
+  { status: 'accepted'; username: string } | { status: 'unknown' } | { status: 'none' };
+
+/** Asks the server who a request without a token comes from. Rejects if it
+ * can't tell. */
+export async function probeCertificate(): Promise<CertificateProbe> {
+  const res = await fetch('/api/me', { cache: 'no-store' });
+  if (res.ok) {
+    const { name } = (await res.json()) as { name: string };
+    return { status: 'accepted', username: name };
+  }
+  const text = await errorText(res);
+  if (res.status !== 401) throw new ApiError(text, res.status);
+  // The server's words for a certificate that names no user
+  // (delivery/http/certificate.go).
+  return { status: text === 'unknown client certificate user' ? 'unknown' : 'none' };
+}
+
 export class ApiClient {
   private options: ApiClientOptions;
 
@@ -125,25 +148,35 @@ export class ApiClient {
 
   /** After a 401 for a request sent with `sentToken`: whether it is worth
    * retrying, i.e. the token was already renewed meanwhile by another
-   * request, or renewing it now succeeds. */
+   * request, or renewing it now succeeds. Rejects if renewing failed
+   * transiently (offline). Once the token is gone it isn't: without one, the
+   * retry could act as the client certificate's user. */
   private async tokenRenewedSince(sentToken: string | null): Promise<boolean> {
-    if (this.options.getToken() !== sentToken) return true;
+    const current = this.options.getToken();
+    if (current !== sentToken) return current !== null;
     return (await this.options.refreshSession?.()) ?? false;
+  }
+
+  /** Reports the session of a request refused with `sentToken` as expired,
+   * unless it has already ended and another one may have taken its place. */
+  private reportExpired(sentToken: string | null) {
+    if (this.options.getToken() === sentToken) this.options.onSessionExpired?.();
   }
 
   /** Attaches the bearer token; on a 401 renews the session and retries once,
    * and if that isn't possible reports the session as expired. Throws an
    * ApiError carrying the server's message and status on any other non-OK. */
   private async request(path: string, options: RequestInit = {}): Promise<Response> {
-    const sentToken = this.options.getToken();
+    let sentToken = this.options.getToken();
     let res = await this.fetchAuthorized(path, options, sentToken);
 
     if (res.status === 401 && (await this.tokenRenewedSince(sentToken))) {
-      res = await this.fetchAuthorized(path, options, this.options.getToken());
+      sentToken = this.options.getToken();
+      res = await this.fetchAuthorized(path, options, sentToken);
     }
 
     if (res.status === 401) {
-      this.options.onSessionExpired?.();
+      this.reportExpired(sentToken);
       throw new ApiError('unauthorized', 401);
     }
 

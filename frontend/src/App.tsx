@@ -5,6 +5,7 @@ import { CssBaseline, StyledEngineProvider, ThemeProvider, useMediaQuery } from 
 import { AuthProvider } from './contexts/AuthProvider';
 import ProtectedRoute from './auth/ProtectedRoute';
 import IndexRedirect from './auth/IndexRedirect';
+import SsoOnlyRoute from './auth/SsoOnlyRoute';
 import RouteFallback from './components/RouteFallback';
 import DocumentTitle from './components/DocumentTitle';
 import LoginPage from './pages/LoginPage';
@@ -63,7 +64,14 @@ export default function App() {
                             element={<HouseNumbersPage />}
                           />
                           <Route path={ROUTE_SEGMENTS.geoObjects} element={<GeoObjectsPage />} />
-                          <Route path={ROUTE_SEGMENTS.apiTokens} element={<APITokensPage />} />
+                          <Route
+                            path={ROUTE_SEGMENTS.apiTokens}
+                            element={
+                              <SsoOnlyRoute>
+                                <APITokensPage />
+                              </SsoOnlyRoute>
+                            }
+                          />
                           <Route path={ROUTE_SEGMENTS.collectors} element={<CollectorsPage />} />
                           <Route path={ROUTE_SEGMENTS.transfer} element={<TransferPage />} />
                           <Route path="*" element={<NotFoundPage />} />

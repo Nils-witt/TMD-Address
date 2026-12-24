@@ -6,13 +6,16 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"strings"
 	"testing"
 
+	"github.com/coder/websocket"
 	"github.com/gin-gonic/gin"
 
 	"nilswitt.dev/tmd-kit/proxyauth"
 
 	"nilswitt.dev/tmd-address/internal/domain"
+	collectors "nilswitt.dev/tmd-address/internal/usecase/collectors"
 )
 
 const (
@@ -23,6 +26,10 @@ const (
 	certGroup   = "admins"
 	failingUser = "failing"
 	trustedPeer = "10.1.2.3:4567"
+
+	ownOrigin    = "https://address.example"
+	listedOrigin = "https://app.example"
+	otherOrigin  = "https://evil.example"
 )
 
 // fakeUsers knows only alice, and keeps the sign-ins it is told of.
@@ -183,5 +190,99 @@ func TestRecordSignIns(t *testing.T) {
 
 	if len(users.recorded) != 1 || users.recorded[0].Subject != testSubject {
 		t.Errorf("recorded %+v, want only the full-access token's user", users.recorded)
+	}
+}
+
+func TestMe(t *testing.T) {
+	t.Parallel()
+
+	handler := NewHandler(Config{Certificates: testCertificates(t), Users: &fakeUsers{}}, nil, nil, nil, nil, nil)
+
+	for cn, want := range map[string]struct {
+		status int
+		body   string
+	}{
+		certUser:  {http.StatusOK, `{"name":"alice"}`},
+		"mallory": {http.StatusUnauthorized, `{"error":"unknown client certificate user"}`},
+		"":        {http.StatusUnauthorized, `{"error":"missing Authorization header"}`},
+	} {
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/me", nil)
+		req.RemoteAddr = trustedPeer
+		req.Header.Set(cnHeader, cn)
+
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+
+		if got := strings.TrimSpace(rec.Body.String()); rec.Code != want.status || got != want.body {
+			t.Errorf("CN %q: %d %s, want %d %s", cn, rec.Code, got, want.status, want.body)
+		}
+	}
+}
+
+// TestCertificates_WebSocket checks that a certificate opens the collector
+// events, only from a site listed by name, and no other route's WebSocket.
+func TestCertificates_WebSocket(t *testing.T) {
+	t.Parallel()
+
+	runner := collectors.NewRunner(nil, nil, collectors.Config{})
+
+	for _, tt := range []struct {
+		name, path, cn, origin, token, cors string
+		want                                int
+	}{
+		{"own site", collectorEventsPath, certUser, ownOrigin, "", "", http.StatusSwitchingProtocols},
+		{"own site with any origin allowed", collectorEventsPath, certUser, ownOrigin, "", "*", http.StatusSwitchingProtocols},
+		{"listed site", collectorEventsPath, certUser, listedOrigin, "", "*," + listedOrigin, http.StatusSwitchingProtocols},
+		{"no browser", collectorEventsPath, certUser, "", "", "", http.StatusSwitchingProtocols},
+		{"other site", collectorEventsPath, certUser, otherOrigin, "", listedOrigin, http.StatusForbidden},
+		{"any origin is no name", collectorEventsPath, certUser, otherOrigin, "", "*", http.StatusForbidden},
+		{"a pattern is no name", collectorEventsPath, certUser, otherOrigin, "", "https://*", http.StatusForbidden},
+		{"opaque origin", collectorEventsPath, certUser, "null", "", "*", http.StatusForbidden},
+		{"unknown name", collectorEventsPath, "mallory", ownOrigin, "", "", http.StatusUnauthorized},
+		{"no client named", collectorEventsPath, "", ownOrigin, "", "", http.StatusUnauthorized},
+		{"rejected token doesn't fall back", collectorEventsPath, certUser, ownOrigin, "invalid", "", http.StatusUnauthorized},
+		{"other route", "/api/me", certUser, ownOrigin, "", "", http.StatusUnauthorized},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			handler := NewHandler(Config{
+				Certificates: testCertificates(t), Users: &fakeUsers{}, CORSAllowedOrigins: tt.cors,
+				Collectors: CollectorConfig{Runner: runner, AdminGroup: certGroup},
+			}, nil, nil, nil, nil, nil)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				r.RemoteAddr = trustedPeer
+				handler.ServeHTTP(w, r)
+			}))
+			t.Cleanup(server.Close)
+
+			protocols := []string{eventsProtocol}
+			if tt.token != "" {
+				protocols = append(protocols, tokenProtocolPrefix+tt.token)
+			}
+
+			header := http.Header{cnHeader: {tt.cn}}
+			if tt.origin != "" {
+				header.Set("Origin", tt.origin)
+			}
+
+			conn, res, err := websocket.Dial(t.Context(), "ws"+strings.TrimPrefix(server.URL, "http")+tt.path,
+				&websocket.DialOptions{Subprotocols: protocols, HTTPHeader: header, Host: "address.example"})
+			if res == nil {
+				t.Fatal(err)
+			}
+
+			if res.Body != nil { // nil after a successful handshake
+				_ = res.Body.Close()
+			}
+
+			if conn != nil {
+				defer func() { _ = conn.CloseNow() }()
+			}
+
+			if res.StatusCode != tt.want {
+				t.Errorf("status = %d, want %d", res.StatusCode, tt.want)
+			}
+		})
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -18,6 +19,8 @@ import (
 )
 
 const (
+	collectorEventsPath = "/api/collector-events"
+
 	// eventsProtocol is the WebSocket subprotocol of /api/collector-events.
 	// The client offers it next to its token, and the server picks it:
 	// browsers fail a handshake that picks none of the offered ones, and
@@ -32,8 +35,14 @@ const (
 	eventsPingInterval = 30 * time.Second
 	eventsWriteTimeout = 10 * time.Second
 
+	// certificateStreamLifetime is how long a client certificate's connection
+	// lasts. Reconnecting checks again that the user is not disabled and still
+	// an administrator, as an access token's expiry does.
+	certificateStreamLifetime = 15 * time.Minute
+
 	// statusSessionExpired closes the connection when the token it was
-	// opened with expires; the client reconnects with its renewed one.
+	// opened with expires, or a certificate's connection has lasted
+	// certificateStreamLifetime; the client reconnects.
 	statusSessionExpired websocket.StatusCode = 4001
 )
 
@@ -71,25 +80,53 @@ func webSocketToken(r *http.Request) (string, bool) {
 	return "", false
 }
 
+// eventsAcceptOptions says from which sites p may open the event stream.
+// Origin checks guard against pages riding on credentials the browser adds by
+// itself. A token is sent explicitly, as on every other route, whose CORS
+// policy lets any origin call them. A client certificate is added by the
+// browser: it needs this server's own origin or one listed by name.
+func eventsAcceptOptions(p principal, allowedOrigins []string) *websocket.AcceptOptions {
+	opts := &websocket.AcceptOptions{Subprotocols: []string{eventsProtocol}}
+	if p.CertificateUser == nil {
+		opts.InsecureSkipVerify = true
+		return opts
+	}
+
+	// OriginPatterns are globs, so "*" would let in any site.
+	opts.OriginPatterns = slices.DeleteFunc(slices.Clone(allowedOrigins), func(origin string) bool {
+		return !strings.Contains(origin, "://") || strings.ContainsAny(origin, `*?[\`)
+	})
+
+	return opts
+}
+
+// streamContext ends when the credentials p opened the stream with have to be
+// checked again.
+func streamContext(ctx context.Context, p principal) (context.Context, context.CancelFunc) {
+	switch {
+	case p.CertificateUser != nil:
+		return context.WithTimeout(ctx, certificateStreamLifetime)
+	case p.OIDC != nil && !p.OIDC.ExpiresAt.IsZero():
+		return context.WithDeadline(ctx, p.OIDC.ExpiresAt)
+	default:
+		return context.WithCancel(ctx)
+	}
+}
+
 // handleCollectorEvents pushes run updates over a WebSocket, so the UI can
 // follow runs without polling. Updates missed while disconnected are not
 // replayed: a client reloads the runs whenever it (re)connects.
-func handleCollectorEvents(runner *collectors.Runner, revoked TokenRevocations) gin.HandlerFunc {
+func handleCollectorEvents(runner *collectors.Runner, revoked TokenRevocations, allowedOrigins []string) gin.HandlerFunc {
 	return func(c *gin.Context) {
+		p, _ := principalFrom(c.Request.Context())
+
 		// The server's read and write timeouts are meant for one request,
 		// not for a connection that stays open.
 		rc := http.NewResponseController(c.Writer)
 		_ = rc.SetReadDeadline(time.Time{})
 		_ = rc.SetWriteDeadline(time.Time{})
 
-		conn, err := websocket.Accept(c.Writer, c.Request, &websocket.AcceptOptions{
-			Subprotocols: []string{eventsProtocol},
-			// Origin checks guard against pages riding on credentials the
-			// browser adds by itself, such as cookies. The token here is
-			// sent explicitly, as on every other route, whose CORS policy
-			// lets any origin call them.
-			InsecureSkipVerify: true,
-		})
+		conn, err := websocket.Accept(c.Writer, c.Request, eventsAcceptOptions(p, allowedOrigins))
 		if err != nil {
 			return // Accept has answered the handshake.
 		}
@@ -101,15 +138,8 @@ func handleCollectorEvents(runner *collectors.Runner, revoked TokenRevocations) 
 		}
 
 		// The client sends nothing; reading only handles its pongs and close.
-		ctx := conn.CloseRead(c.Request.Context())
-
-		p, _ := principalFrom(c.Request.Context())
-		if p.OIDC != nil && !p.OIDC.ExpiresAt.IsZero() {
-			var cancel context.CancelFunc
-
-			ctx, cancel = context.WithDeadline(ctx, p.OIDC.ExpiresAt)
-			defer cancel()
-		}
+		ctx, cancel := streamContext(conn.CloseRead(c.Request.Context()), p)
+		defer cancel()
 
 		runs, unsubscribe := runner.Subscribe()
 		defer unsubscribe()
@@ -124,7 +154,7 @@ func handleCollectorEvents(runner *collectors.Runner, revoked TokenRevocations) 
 			_ = conn.Close(websocket.StatusTryAgainLater, "fell behind; reconnect and reload")
 		// Not err: a write that timed out wraps DeadlineExceeded too.
 		case errors.Is(ctx.Err(), context.DeadlineExceeded):
-			_ = conn.Close(statusSessionExpired, "token expired")
+			_ = conn.Close(statusSessionExpired, "session check due")
 		}
 	}
 }
