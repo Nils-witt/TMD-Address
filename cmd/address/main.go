@@ -23,6 +23,7 @@ import (
 	"nilswitt.dev/tmd-address/internal/infrastructure/postgres"
 	collectors "nilswitt.dev/tmd-address/internal/usecase/collectors"
 	"nilswitt.dev/tmd-kit/buildinfo"
+	"nilswitt.dev/tmd-kit/configlog"
 	"nilswitt.dev/tmd-kit/health"
 	"nilswitt.dev/tmd-kit/logging"
 	"nilswitt.dev/tmd-kit/oidcauth"
@@ -67,6 +68,16 @@ func fatal(msg string, err error) {
 	os.Exit(1)
 }
 
+// configUnset describes in the startup log what an unset variable without a
+// default stands for.
+var configUnset = map[string]string{
+	"OIDC_AUDIENCE":            "OIDC_CLIENT_ID",
+	"OIDC_LOGOUT_AUDIENCE":     "OIDC_CLIENT_ID",
+	"AMQP_URL":                 "back-channel logouts not shared",
+	"SERVICE_DISCOVERY_SECRET": "service discovery off",
+	"COLLECTORS_DIR":           "collectors folder next to the binary",
+}
+
 // warnAboutConfig logs the settings that are valid but probably not meant.
 func warnAboutConfig(cfg *config.Config) {
 	if len(cfg.Obsolete) > 0 {
@@ -89,7 +100,7 @@ func warnAboutConfig(cfg *config.Config) {
 func run(cfg *config.Config) error {
 	build := buildinfo.Get()
 	slog.Info("starting address", "version", build.Version, "commit", build.Commit)
-	logConfig()
+	configlog.Log[config.Config](slog.Default(), configUnset)
 	warnAboutConfig(cfg)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
