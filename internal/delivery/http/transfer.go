@@ -21,18 +21,19 @@ const (
 	// as a whole.
 	maxImportBytes = 128 << 20
 	// transferTimeout replaces the server's read and write timeouts for an
-	// export or import, which take longer than other requests with a lot of
+	// export, import or deletion, which take longer than other requests with a lot of
 	// data.
 	transferTimeout = 5 * time.Minute
 )
 
-func registerTransferRoutes(rg gin.IRouter, transfer *postgres.TransferStore) {
+func registerTransferRoutes(rg gin.IRouter, transfer *postgres.TransferStore, adminGroup string) {
 	get(rg, "/api/export", handleExport(transfer))
 	rg.POST("/api/import", handleImport(transfer))
+	rg.DELETE("/api/data", handleDeleteData(transfer, adminGroup))
 }
 
 // sourceFilterFromQuery reads the manual and collector parameters shared by
-// export and import.
+// export, import and deletion.
 func sourceFilterFromQuery(query url.Values) (domain.SourceFilter, error) {
 	var filter domain.SourceFilter
 
@@ -163,5 +164,53 @@ func writeImportError(c *gin.Context, err error) {
 		writeError(c, http.StatusConflict, err.Error())
 	default:
 		writeError(c, http.StatusInternalServerError, err.Error())
+	}
+}
+
+// handleDeleteData deletes the rows of the sources the query names. Like
+// everything else that changes collectors, deleting a collector's rows takes
+// a member of adminGroup.
+func handleDeleteData(transfer *postgres.TransferStore, adminGroup string) gin.HandlerFunc {
+	requireAdmin := requireAdminGroup(adminGroup)
+
+	return func(c *gin.Context) {
+		filter, err := sourceFilterFromQuery(c.Request.URL.Query())
+		if err != nil {
+			writeError(c, http.StatusBadRequest, err.Error())
+			return
+		}
+
+		dryRun, err := optionalBool(c, "dryRun")
+		if err != nil {
+			writeError(c, http.StatusBadRequest, err.Error())
+			return
+		}
+
+		if len(filter.Collectors) > 0 {
+			if requireAdmin(c); c.IsAborted() {
+				return
+			}
+		}
+
+		// Before the store is reached, which refuses it as well.
+		if filter.IsZero() {
+			writeError(c, http.StatusBadRequest, domain.ErrNoSource.Error())
+			return
+		}
+
+		extendDeadlines(c)
+
+		result, err := transfer.Delete(c.Request.Context(), domain.DeleteOptions{Filter: filter, DryRun: dryRun})
+
+		switch {
+		case errors.Is(err, domain.ErrNotFound):
+			writeError(c, http.StatusNotFound, err.Error())
+		case errors.Is(err, domain.ErrRunActive):
+			writeError(c, http.StatusConflict, err.Error())
+		case err != nil:
+			writeError(c, http.StatusInternalServerError, err.Error())
+		default:
+			writeJSON(c, http.StatusOK, result)
+		}
 	}
 }

@@ -23,6 +23,9 @@ import (
 // argLimit names the row limit in queries that take pgx.NamedArgs.
 const argLimit = "limit"
 
+// tableGeoObjects is the table of the geo objects.
+const tableGeoObjects = "geo_objects"
+
 // Open connects to the PostgreSQL database at dsn and verifies the
 // connection.
 func Open(ctx context.Context, dsn string) (*pgxpool.Pool, error) {

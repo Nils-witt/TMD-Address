@@ -15,7 +15,8 @@ import (
 )
 
 // TransferStore exports streets, house numbers and geo objects into an
-// Export document and imports them back, into this or another instance.
+// Export document, imports them back, into this or another instance, and
+// deletes them by source.
 type TransferStore struct {
 	db *pgxpool.Pool
 }
@@ -69,7 +70,7 @@ func (ts *TransferStore) Export(ctx context.Context, filter domain.SourceFilter)
 }
 
 // exportQueries narrow the rows Export reads to those a SourceFilter selects
-// or that selected rows need. Export.Filter still has the final say; these
+// or that selected rows need, and those Delete deletes to the selected ones. Export.Filter still has the final say; for an export these
 // only spare reading all rows for a filtered export.
 type exportQueries struct {
 	// cond selects the rows the filter selects by their collector_id; it is

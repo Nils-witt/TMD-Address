@@ -36,8 +36,8 @@ type Config struct {
 	CORSAllowedOrigins string
 	// Suggest serves /api/suggest/*. Nil leaves those routes out.
 	Suggest *postgres.SuggestStore
-	// Transfer serves GET /api/export and POST /api/import. Nil leaves those
-	// routes out.
+	// Transfer serves GET /api/export, POST /api/import and DELETE
+	// /api/data. Nil leaves those routes out.
 	Transfer *postgres.TransferStore
 	// UI serves the embedded web UI under /ui/. Nil disables the UI routes.
 	UI http.Handler
@@ -46,7 +46,8 @@ type Config struct {
 	// Collectors wires the collector routes, which need the admin group.
 	Collectors CollectorConfig
 	// AdminGroup is the group whose members manage the tokens of service
-	// accounts (tmd-kit tokenhttp). Empty lets nobody.
+	// accounts (tmd-kit tokenhttp) and delete collectors' rows. Empty lets
+	// nobody.
 	AdminGroup string
 	// Build is served at GET /api/version.
 	Build buildinfo.Info
@@ -142,7 +143,7 @@ func NewHandler(
 	}
 
 	if cfg.Transfer != nil {
-		registerTransferRoutes(authed, cfg.Transfer)
+		registerTransferRoutes(authed, cfg.Transfer, cfg.AdminGroup)
 	}
 
 	if cfg.Collectors.Runner != nil {

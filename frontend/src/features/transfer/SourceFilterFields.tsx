@@ -22,6 +22,8 @@ export default function SourceFilterFields({
   onChange,
   collectorOptions,
   disabled,
+  sourceRequired = false,
+  hint = 'The streets and house numbers that chosen rows are on come along, whoever owns them.',
 }: {
   /** Prefix of the fields' IDs, unique on the page. */
   id: string;
@@ -29,21 +31,36 @@ export default function SourceFilterFields({
   onChange: (value: SourceSelection) => void;
   collectorOptions: string[];
   disabled?: boolean;
+  /** Leaves out the choice of all data. */
+  sourceRequired?: boolean;
+  /** What happens to rows related to the chosen ones. */
+  hint?: string;
 }) {
-  const invalid = !isSourceSelectionValid(value);
+  // Where a source is required none is chosen at first, which is no mistake.
+  const incomplete = !isSourceSelectionValid(value);
+  const invalid = incomplete && !sourceRequired;
 
   return (
-    <FormControl className="source-filter-fields" disabled={disabled} error={invalid}>
+    <FormControl
+      className="source-filter-fields"
+      disabled={disabled}
+      error={invalid}
+      {...(sourceRequired && { role: 'group', 'aria-labelledby': `${id}-scope` })}
+    >
       <FormLabel id={`${id}-scope`}>Data</FormLabel>
-      <RadioGroup
-        row
-        aria-labelledby={`${id}-scope`}
-        value={value.scope}
-        onChange={(e) => onChange({ ...value, scope: e.target.value as SourceSelection['scope'] })}
-      >
-        <FormControlLabel value="all" control={<Radio />} label="All data" />
-        <FormControlLabel value="selected" control={<Radio />} label="Only from" />
-      </RadioGroup>
+      {!sourceRequired && (
+        <RadioGroup
+          row
+          aria-labelledby={`${id}-scope`}
+          value={value.scope}
+          onChange={(e) =>
+            onChange({ ...value, scope: e.target.value as SourceSelection['scope'] })
+          }
+        >
+          <FormControlLabel value="all" control={<Radio />} label="All data" />
+          <FormControlLabel value="selected" control={<Radio />} label="Only from" />
+        </RadioGroup>
+      )}
       {value.scope === 'selected' && (
         <div className="source-filter-fields__sources">
           <FormControlLabel
@@ -84,9 +101,7 @@ export default function SourceFilterFields({
             )}
           />
           <FormHelperText>
-            {invalid
-              ? 'Choose manual data, a collector, or both.'
-              : 'The streets and house numbers that chosen rows are on come along, whoever owns them.'}
+            {incomplete ? 'Choose manual data, a collector, or both.' : hint}
           </FormHelperText>
         </div>
       )}

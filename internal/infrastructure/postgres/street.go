@@ -116,7 +116,7 @@ func (st *StreetStore) Update(ctx context.Context, id uuid.UUID, s domain.Street
 }
 
 // streetDependants are the rows deleting a street cascades to.
-var streetDependants = []dependants{{"house_numbers", "street_id"}, {"geo_objects", "street_id"}}
+var streetDependants = []dependants{{"house_numbers", "street_id"}, {tableGeoObjects, "street_id"}}
 
 // Delete removes the street with the given ID and, via cascade, its house
 // numbers and geo objects. It returns ErrNotFound if no such street exists,

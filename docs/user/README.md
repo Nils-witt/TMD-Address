@@ -7,7 +7,7 @@ The admin UI is served at `/ui/` and signs in at the OpenID Connect provider.
 | **Streets** | Streets with their city and district; open one for its house numbers |
 | **House numbers** | Every house number with its coordinates |
 | **Geo objects** | Named points such as hydrants or hospitals, grouped by `group` |
-| **Transfer** | Export and import ([Export and import](transfer.md)) |
+| **Import & export** | Export and import ([Export and import](transfer.md)), and deleting manual or collected data ([Deleting data](transfer.md#deleting-data)) |
 | **API tokens** | Your API tokens ([API and tokens](api.md)) |
 | **Collectors** | Members of `ADMIN_GROUP` only ([Collectors](../runtime/README.md)) |
 

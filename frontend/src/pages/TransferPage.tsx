@@ -1,4 +1,5 @@
 import { useCollectors } from '../hooks/useCollectors';
+import DeletePanel from './transfer-page/DeletePanel';
 import ExportPanel from './transfer-page/ExportPanel';
 import ImportPanel from './transfer-page/ImportPanel';
 import './transfer-page/TransferPage.scss';
@@ -12,6 +13,7 @@ export default function TransferPage() {
     <div className="transfer-page">
       <ExportPanel collectorOptions={collectorOptions} />
       <ImportPanel collectorOptions={collectorOptions} />
+      <DeletePanel collectorOptions={collectorOptions} />
     </div>
   );
 }

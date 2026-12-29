@@ -51,7 +51,7 @@ Limit by client IP:
 | Routes | Limit |
 | --- | --- |
 | `/auth/backchannel-logout` (no token needed) | Strict, e.g. 30 per minute, burst 10 |
-| `/api/import`, `/api/bulk`, `/api/export`, `/api/collectors/*` | Moderate, e.g. a few per minute: each one is heavy on the database |
+| `/api/import`, `/api/bulk`, `/api/export`, `/api/data`, `/api/collectors/*` | Moderate, e.g. a few per minute: each one is heavy on the database |
 | `/api/suggest/*`, `/api/reverse`, `/api/addresses/search` | Generous: an address form sends one request per keystroke and field |
 | Everything else | Generous, e.g. 50 per second |
 
@@ -87,14 +87,14 @@ server {
     proxy_set_header Upgrade           $http_upgrade;
     proxy_set_header Connection        $connection_upgrade;
     proxy_set_header X-SSL-Client-CN   "";   # never from the client
-    proxy_read_timeout 300s;                 # imports and exports
+    proxy_read_timeout 300s;                 # imports, exports, deletions
 
     location = /auth/backchannel-logout {
         limit_req zone=address_auth burst=10 nodelay;
         proxy_pass http://address:8080;
     }
 
-    location ~ ^/api/(import|bulk|export)$ {
+    location ~ ^/api/(import|bulk|export|data)$ {
         limit_req zone=address_heavy burst=5 nodelay;
         proxy_pass http://address:8080;
     }
