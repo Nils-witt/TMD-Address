@@ -138,7 +138,7 @@ func (st *HouseNumberStore) Delete(ctx context.Context, id uuid.UUID) error {
 	err := execOne(ctx, st.db,
 		"DELETE FROM house_numbers WHERE id = $1 AND "+manualRow+" AND "+houseNumberWithoutOwnedGeoObjects, id)
 	if errors.Is(err, domain.ErrNotFound) {
-		return refusal(ctx, st.db, "house number", []dependants{{"geo_objects", "house_number_id"}},
+		return refusal(ctx, st.db, "house number", []dependants{{tableGeoObjects, "house_number_id"}},
 			"house_numbers", "id = $1", id)
 	}
 

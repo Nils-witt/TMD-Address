@@ -15,6 +15,7 @@ import type {
   CollectorRun,
   CollectorSettingsInput,
   CreatedAPIToken,
+  DeleteResult,
   District,
   ExportFile,
   GeoObject,
@@ -88,8 +89,8 @@ function withQuery(path: string, params: Record<string, string | undefined>): st
   return qs ? `${path}?${qs}` : path;
 }
 
-/** The manual and collector parameters of /api/export and /api/import; none
- * for a filter covering every row. */
+/** The manual and collector parameters of /api/export, /api/import and
+ * /api/data; none for a filter covering every row. */
 function sourceQuery(filter: SourceFilter): URLSearchParams {
   const query = new URLSearchParams();
   if (filter.manual) query.set('manual', 'true');
@@ -284,7 +285,7 @@ export class ApiClient {
     return deleted;
   }
 
-  // ---- export and import -------------------------------------------------
+  // ---- export, import and deletion by source ------------------------------
 
   async exportData(filter: SourceFilter): Promise<ExportFile> {
     const qs = sourceQuery(filter).toString();
@@ -308,6 +309,14 @@ export class ApiClient {
       body: file,
     });
     return (await res.json()) as ImportResult;
+  }
+
+  /** Deletes the rows of the sources in `filter`, which must name one. */
+  async deleteData(filter: SourceFilter, dryRun: boolean): Promise<DeleteResult> {
+    const query = sourceQuery(filter);
+    if (dryRun) query.set('dryRun', 'true');
+    const res = await this.request(`/api/data?${query.toString()}`, { method: 'DELETE' });
+    return (await res.json()) as DeleteResult;
   }
 
   // ---- API tokens --------------------------------------------------------

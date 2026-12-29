@@ -29,7 +29,8 @@ tags:
     description: >-
       Export streets, house numbers and geo objects as one JSON document, and
       import such a document into this or another instance. Both can be
-      limited to manual rows, to the rows of some collectors, or both.
+      limited to manual rows, to the rows of some collectors, or both. The
+      rows of such sources can be deleted, too.
   - name: api-tokens
   - name: collectors
   - name: ui
@@ -673,6 +674,64 @@ paths:
                 $ref: "#/components/schemas/Error"
         "413":
           description: The document is larger than 128 MiB
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /api/data:
+    delete:
+      summary: Delete the rows of some sources
+      description: >-
+        Deletes the streets, house numbers and geo objects that manual and
+        collector select, in one transaction. At least one of them is
+        required. Selecting a collector needs the admin group; any caller with
+        full access may delete manual rows.
+
+
+        A selected row that others depend on, which were not selected, is kept
+        with its owner: the street of a remaining house number or geo object,
+        and the house number a remaining geo object is at.
+
+
+        The collectors themselves stay: the next run of one adds its rows
+        again.
+      operationId: deleteData
+      tags: [transfer]
+      parameters:
+        - $ref: "#/components/parameters/TransferManual"
+        - $ref: "#/components/parameters/TransferCollector"
+        - name: dryRun
+          in: query
+          schema:
+            type: boolean
+            default: false
+          description: Report what the deletion would do without keeping any change
+      responses:
+        "200":
+          description: What the deletion did, or would do in a dry run
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeleteResult"
+        "400":
+          description: Invalid query parameters, or neither manual rows nor a collector selected
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CollectorForbidden"
+        "404":
+          description: A selected collector does not exist
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: A selected collector is running
           content:
             application/json:
               schema:
@@ -2781,6 +2840,29 @@ components:
           $ref: "#/components/schemas/ImportEntityStats"
         geoObjects:
           $ref: "#/components/schemas/ImportEntityStats"
+
+    DeleteEntityStats:
+      type: object
+      required: [deleted, kept]
+      properties:
+        deleted:
+          type: integer
+        kept:
+          type: integer
+          description: Selected rows left as they are, because rows that were not selected depend on them
+
+    DeleteResult:
+      type: object
+      required: [dryRun, streets, houseNumbers, geoObjects]
+      properties:
+        dryRun:
+          type: boolean
+        streets:
+          $ref: "#/components/schemas/DeleteEntityStats"
+        houseNumbers:
+          $ref: "#/components/schemas/DeleteEntityStats"
+        geoObjects:
+          $ref: "#/components/schemas/DeleteEntityStats"
 
     APITokenInput:
       type: object

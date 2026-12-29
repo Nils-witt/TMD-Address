@@ -235,8 +235,9 @@ export interface UIConfig {
   commit: string;
 }
 
-/** Which rows an export or import covers: manual rows, the rows of the named
- * collectors, or both. Neither set covers every row. */
+/** Which rows an export, import or deletion covers: manual rows, the rows of
+ * the named collectors, or both. Neither set covers every row, which a
+ * deletion refuses. */
 export interface SourceFilter {
   manual: boolean;
   collectors: string[];
@@ -266,6 +267,20 @@ export interface ImportResult {
   streets: ImportEntityStats;
   houseNumbers: ImportEntityStats;
   geoObjects: ImportEntityStats;
+}
+
+export interface DeleteEntityStats {
+  deleted: number;
+  /** Chosen rows left as they are, because others depend on them. */
+  kept: number;
+}
+
+/** What a deletion by source did, or would do in a dry run. */
+export interface DeleteResult {
+  dryRun: boolean;
+  streets: DeleteEntityStats;
+  houseNumbers: DeleteEntityStats;
+  geoObjects: DeleteEntityStats;
 }
 
 /** A downloaded export: the document and the file name the server gave it. */

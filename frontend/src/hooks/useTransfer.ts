@@ -1,5 +1,5 @@
 import { useCallback } from 'react';
-import type { ImportOptions, ImportResult, SourceFilter } from '../api/types';
+import type { DeleteResult, ImportOptions, ImportResult, SourceFilter } from '../api/types';
 import { useApi } from './useApi';
 import { useInvalidate } from './useInvalidate';
 
@@ -16,8 +16,8 @@ function saveFile(blob: Blob, filename: string) {
   setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
-/** Downloads exports and imports files, refreshing the cached lists after an
- * import that kept its changes. */
+/** Downloads exports, imports files and deletes rows by source, refreshing the
+ * cached lists after a change that was kept. */
 export function useTransfer() {
   const api = useApi();
   const invalidate = useInvalidate();
@@ -33,11 +33,20 @@ export function useTransfer() {
   const importFile = useCallback(
     async (file: Blob, options: ImportOptions): Promise<ImportResult> => {
       const result = await api.importData(file, options);
-      if (!result.dryRun) await invalidate('imported');
+      if (!result.dryRun) await invalidate('transferred');
       return result;
     },
     [api, invalidate],
   );
 
-  return { downloadExport, importFile };
+  const deleteData = useCallback(
+    async (filter: SourceFilter, dryRun: boolean): Promise<DeleteResult> => {
+      const result = await api.deleteData(filter, dryRun);
+      if (!dryRun) await invalidate('transferred');
+      return result;
+    },
+    [api, invalidate],
+  );
+
+  return { downloadExport, importFile, deleteData };
 }

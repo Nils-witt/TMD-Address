@@ -197,6 +197,21 @@ describe('ApiClient', () => {
     );
   });
 
+  it('deletes by source, with the dry run in the query', async () => {
+    fetchMock.mockImplementation(() => Promise.resolve(json({})));
+    const api = new ApiClient({ getToken: () => 'abc' });
+
+    await api.deleteData({ manual: true, collectors: ['osm'] }, true);
+    await api.deleteData({ manual: false, collectors: ['osm', 'city'] }, false);
+
+    expect(
+      fetchMock.mock.calls.map(([path, init]) => [path, (init as RequestInit).method]),
+    ).toEqual([
+      ['/api/data?manual=true&collector=osm&dryRun=true', 'DELETE'],
+      ['/api/data?collector=osm&collector=city', 'DELETE'],
+    ]);
+  });
+
   it('opens the collector events with the token as a subprotocol', () => {
     const sockets: { url: URL; protocols: string[] }[] = [];
     vi.stubGlobal('window', { location: { href: 'https://address.example/ui/collectors' } });

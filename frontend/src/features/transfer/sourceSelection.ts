@@ -9,6 +9,9 @@ export interface SourceSelection {
 
 export const ALL_SOURCES: SourceSelection = { scope: 'all', manual: false, collectors: [] };
 
+/** Nothing chosen yet, for a choice that can't be "all". */
+export const NO_SOURCES: SourceSelection = { scope: 'selected', manual: false, collectors: [] };
+
 /** The filter the API takes for `selection`. */
 export function toSourceFilter(selection: SourceSelection): SourceFilter {
   return selection.scope === 'all'

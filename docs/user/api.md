@@ -16,6 +16,7 @@ API tokens come from tmd-kit, the same as in the other TMD services. Create your
 | Search | `/api/addresses/search`, reverse geocoding of a coordinate with `/api/reverse`. Like the suggestions, without the rows of [hidden collectors](../runtime/README.md#hiding-addresses) |
 | Suggestions | `/api/suggest/streets`, `house-numbers`, `cities`, `districts`, `geo-objects`, `reverse`: what an address form suggests while it is typed into, one request per field. Read-only tokens may call them; Universam's SPA does |
 | Export and import | `/api/export`, `/api/import` ([Export and import](transfer.md)) |
+| Delete by source | `DELETE /api/data`: manual rows, those of some collectors (admins), or both ([Deleting data](transfer.md#deleting-data)) |
 | Who am I | `GET /api/me`: the name of the user the token or client certificate stands for |
 | Tokens | `/api/tokens`, `/api/service-accounts/{name}/tokens` |
 | Collectors | `/api/collectors…`, `/api/collector-runs/…`, `/api/collector-events` (admins) |

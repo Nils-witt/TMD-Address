@@ -1,6 +1,7 @@
 package http
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +14,8 @@ import (
 
 	"nilswitt.dev/tmd-address/internal/infrastructure/postgres"
 	"nilswitt.dev/tmd-address/internal/infrastructure/postgres/postgrestest"
+	"nilswitt.dev/tmd-kit/oidcauth"
+	"nilswitt.dev/tmd-kit/tokens"
 )
 
 // TestTransferHandlers_RejectBadRequests checks the 400 responses served
@@ -37,6 +40,10 @@ func TestTransferHandlers_RejectBadRequests(t *testing.T) {
 		{"import with invalid json", handleImport(nil), http.MethodPost, "/api/import", "{"},
 		{"import of another format version", handleImport(nil), http.MethodPost, "/api/import", `{"formatVersion":2,"streets":[]}`},
 		{"import of an invalid street", handleImport(nil), http.MethodPost, "/api/import", `{"formatVersion":1,"streets":[{"name":"A"}]}`},
+		{"deletion without a source", handleDeleteData(nil, ""), http.MethodDelete, "/api/data", ""},
+		{"deletion of neither source", handleDeleteData(nil, ""), http.MethodDelete, "/api/data?manual=false", ""},
+		{"deletion with empty collector", handleDeleteData(nil, ""), http.MethodDelete, "/api/data?collector=", ""},
+		{"deletion with invalid dry run", handleDeleteData(nil, ""), http.MethodDelete, "/api/data?manual=true&dryRun=maybe", ""},
 	}
 
 	for _, tt := range tests {
@@ -117,5 +124,91 @@ func TestTransfer_ExportImportsIntoAnotherDatabase(t *testing.T) {
 
 	if g.HouseNumberID == nil {
 		t.Error("imported geo object lost its house number")
+	}
+}
+
+func TestDeleteData_CollectorsNeedAnAdmin(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		p    principal
+	}{
+		{"not a member", principal{OIDC: &oidcauth.Principal{Groups: []string{"users"}}}},
+		{"API token", principal{APIToken: &tokens.Token{ID: "t1"}}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx := context.WithValue(t.Context(), principalContextKey, tt.p)
+			req := httptest.NewRequestWithContext(ctx, http.MethodDelete, "/api/data?manual=true&collector=c&dryRun=true", nil)
+			rec := httptest.NewRecorder()
+			serveGin(handleDeleteData(nil, adminGroup)).ServeHTTP(rec, req)
+
+			if rec.Code != http.StatusForbidden {
+				t.Errorf("status = %d, want %d (body %q)", rec.Code, http.StatusForbidden, rec.Body.String())
+			}
+		})
+	}
+}
+
+func TestDeleteData(t *testing.T) {
+	t.Parallel()
+
+	db := postgrestest.OpenIsolated(t)
+	ctx := t.Context()
+
+	for _, sql := range []string{
+		`INSERT INTO collectors (id, path, status, discovered_at, updated_at)
+			SELECT id, '/' || id, 'ok', now(), now() FROM unnest(ARRAY['idle', 'busy']) AS id`,
+		`INSERT INTO collector_runs (collector_id, status, triggered_by, started_at) VALUES ('busy', 'running', 'test', now())`,
+		`INSERT INTO streets (name, district, city, country, latitude, longitude, collector_id)
+			VALUES ('A', 'D', 'C', 'XX', 50, 7, NULL), ('B', 'D', 'C', 'XX', 50, 7, 'idle')`,
+	} {
+		if _, err := db.Exec(ctx, sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	user := principal{OIDC: &oidcauth.Principal{Groups: []string{"users"}}}
+	admin := principal{OIDC: &oidcauth.Principal{Groups: []string{adminGroup}}}
+
+	// In order: each request sees what the ones before it left.
+	steps := []struct {
+		name        string
+		p           principal
+		query       string
+		wantCode    int
+		wantDeleted int
+	}{
+		{"unknown collector", admin, "collector=nope", http.StatusNotFound, 0},
+		{"running collector", admin, "collector=busy", http.StatusConflict, 0},
+		{"dry run", user, "manual=true&dryRun=true", http.StatusOK, 1},
+		{"manual rows", user, "manual=true", http.StatusOK, 1},
+		{"manual rows again", user, "manual=true", http.StatusOK, 0},
+		{"collector", admin, "collector=idle", http.StatusOK, 1},
+	}
+
+	h := serveGin(handleDeleteData(postgres.NewTransferStore(db), adminGroup))
+
+	for _, step := range steps {
+		req := httptest.NewRequestWithContext(context.WithValue(ctx, principalContextKey, step.p), http.MethodDelete, "/api/data?"+step.query, nil)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+
+		if rec.Code != step.wantCode {
+			t.Fatalf("%s: status = %d, want %d (body %q)", step.name, rec.Code, step.wantCode, rec.Body.String())
+		}
+
+		var result domain.DeleteResult
+		if err := json.NewDecoder(rec.Body).Decode(&result); err != nil {
+			t.Fatal(err)
+		}
+
+		if result.Streets.Deleted != step.wantDeleted {
+			t.Errorf("%s: deleted %d streets, want %d", step.name, result.Streets.Deleted, step.wantDeleted)
+		}
 	}
 }
