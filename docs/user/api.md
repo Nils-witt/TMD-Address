@@ -13,7 +13,7 @@ API tokens come from tmd-kit, the same as in the other TMD services. Create your
 | Area | Routes |
 |---|---|
 | Data | `/api/streets`, `/api/house-numbers`, `/api/geo-objects` (also `by-external-id/{externalId}` and `bulk-delete`), `/api/cities`, `/api/districts`, bulk changes with `POST /api/bulk` |
-| Search | `/api/addresses/search`, reverse geocoding of a coordinate with `/api/reverse` |
+| Search | `/api/addresses/search`, reverse geocoding of a coordinate with `/api/reverse`. Like the suggestions, without the rows of [hidden collectors](../runtime/README.md#hiding-addresses) |
 | Suggestions | `/api/suggest/streets`, `house-numbers`, `cities`, `districts`, `geo-objects`, `reverse`: what an address form suggests while it is typed into, one request per field. Read-only tokens may call them; Universam's SPA does |
 | Export and import | `/api/export`, `/api/import` ([Export and import](transfer.md)) |
 | Who am I | `GET /api/me`: the name of the user the token or client certificate stands for |

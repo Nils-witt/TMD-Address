@@ -47,6 +47,7 @@ export default function CollectorDeleteDialog({
         <DialogContentText>
           Its settings and runs are deleted. The streets, house numbers and geo objects it owns
           become manual ones that can be edited here, unless you delete them too.
+          {collector.hidden && ' They are hidden now; as manual ones, everyone finds them again.'}
         </DialogContentText>
         <FormControlLabel
           control={

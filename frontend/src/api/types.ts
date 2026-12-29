@@ -154,6 +154,8 @@ export interface Collector {
   schedule: string;
   /** When the schedule next starts a run; absent without a schedule. */
   nextRunAt?: string;
+  /** Whether searches, suggestions and reverse geocoding leave out its rows. */
+  hidden: boolean;
   discoveredAt: string;
   updatedAt: string;
   lastRun?: CollectorRun;

@@ -1263,6 +1263,7 @@ paths:
         the rest matches street names as a case-insensitive substring. Each
         result is a street with one of its house numbers, or the street alone
         if it has none.
+        Leaves out what belongs to hidden collectors (PUT /api/collectors/{id}/visibility).
       operationId: searchAddresses
       tags: [streets]
       parameters:
@@ -1312,6 +1313,7 @@ paths:
         to its own coordinates, not its street's or house number's. By default
         only the nearest of each is returned; set limit to get the n nearest
         of each. Both lists are always present, empty if nothing is stored.
+        Leaves out what belongs to hidden collectors (PUT /api/collectors/{id}/visibility).
       operationId: reverseGeocode
       tags: [geocoding]
       parameters:
@@ -1368,7 +1370,7 @@ paths:
     get:
       summary: Suggest streets
       description: >-
-        The streets whose name contains `name`, at most 25. Those whose name starts with the typed text come first, then by name, case-insensitively. The typed text matches literally (% and _ are no wildcards). Empty while `name` is shorter than 2 characters.
+        The streets whose name contains `name`, at most 25. Those whose name starts with the typed text come first, then by name, case-insensitively. The typed text matches literally (% and _ are no wildcards). Empty while `name` is shorter than 2 characters. Leaves out what belongs to hidden collectors (PUT /api/collectors/{id}/visibility).
       operationId: suggestStreets
       tags: [suggest]
       parameters:
@@ -1405,7 +1407,7 @@ paths:
     get:
       summary: Suggest the house numbers of a street
       description: >-
-        The house numbers of the streets named `street` exactly (ignoring case), in numeric order and each number once, at most 500. A name can be a street in several districts or cities: the numbers of the first 5 are merged. Empty without `street`.
+        The house numbers of the streets named `street` exactly (ignoring case), in numeric order and each number once, at most 500. A name can be a street in several districts or cities: the numbers of the first 5 are merged. Empty without `street`. Leaves out what belongs to hidden collectors (PUT /api/collectors/{id}/visibility).
       operationId: suggestHouseNumbers
       tags: [suggest]
       parameters:
@@ -1442,7 +1444,7 @@ paths:
     get:
       summary: Suggest cities
       description: >-
-        The cities whose name contains `name`, every city while it is empty, at most 25. Those whose name starts with the typed text come first, then by name, case-insensitively. The typed text matches literally (% and _ are no wildcards).
+        The cities whose name contains `name`, every city while it is empty, at most 25. Those whose name starts with the typed text come first, then by name, case-insensitively. The typed text matches literally (% and _ are no wildcards). Leaves out what belongs to hidden collectors (PUT /api/collectors/{id}/visibility).
       operationId: suggestCities
       tags: [suggest]
       parameters:
@@ -1467,7 +1469,7 @@ paths:
     get:
       summary: Suggest districts
       description: >-
-        The districts whose name contains `name`, at most 25. Those whose name starts with the typed text come first, then by name, case-insensitively. The typed text matches literally (% and _ are no wildcards).
+        The districts whose name contains `name`, at most 25. Those whose name starts with the typed text come first, then by name, case-insensitively. The typed text matches literally (% and _ are no wildcards). Leaves out what belongs to hidden collectors (PUT /api/collectors/{id}/visibility).
       operationId: suggestDistricts
       tags: [suggest]
       parameters:
@@ -1498,7 +1500,7 @@ paths:
     get:
       summary: Suggest geo objects with their address
       description: >-
-        The geo objects whose name contains `name`, each with its street and house number, at most 25. Those whose name starts with the typed text come first, then by name, case-insensitively. The typed text matches literally (% and _ are no wildcards). Empty while `name` is shorter than 2 characters.
+        The geo objects whose name contains `name`, each with its street and house number, at most 25. Those whose name starts with the typed text come first, then by name, case-insensitively. The typed text matches literally (% and _ are no wildcards). Empty while `name` is shorter than 2 characters. Leaves out what belongs to hidden collectors (PUT /api/collectors/{id}/visibility).
       operationId: suggestGeoObjects
       tags: [suggest]
       parameters:
@@ -1538,6 +1540,7 @@ paths:
         Like /api/reverse, the house numbers and the geo objects nearest to
         the coordinate, each nearest first, but with their addresses
         flattened like the other suggestions. limit is at most 20.
+        Leaves out what belongs to hidden collectors (PUT /api/collectors/{id}/visibility).
       operationId: suggestReverse
       tags: [suggest]
       parameters:
@@ -1800,6 +1803,7 @@ paths:
         Deletes the collector and its runs. Its rows become manual ones, unless
         deleteData is set: then they are deleted, except rows that others
         depend on, which become manual.
+        Rows of a hidden collector that become manual are visible again.
       operationId: deleteCollector
       tags: [collectors]
       parameters:
@@ -1917,6 +1921,53 @@ paths:
                 $ref: "#/components/schemas/Collector"
         "400":
           description: The body has no schedule, or the schedule doesn't parse
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CollectorForbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/collectors/{id}/visibility:
+    parameters:
+      - $ref: "#/components/parameters/CollectorID"
+    put:
+      summary: Hide a collector's addresses, or show them again
+      description: >-
+        Leaves the streets, house numbers and geo objects of the collector out
+        of address search, reverse geocoding and the suggestions, for everyone.
+        They stay stored, runs keep them current, and showing them again takes
+        effect at once. A street of the collector stays visible while it has a
+        house number or geo object that is not hidden, and a visible geo object
+        keeps its address. The lists and single rows (`/api/streets`,
+        `/api/house-numbers`, `/api/geo-objects`, `/api/cities`,
+        `/api/districts`) and the export still hold hidden rows.
+      operationId: updateCollectorVisibility
+      tags: [collectors]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [hidden]
+              properties:
+                hidden:
+                  type: boolean
+            example: { hidden: true }
+      responses:
+        "200":
+          description: The collector with its new visibility
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Collector"
+        "400":
+          description: The body has no boolean `hidden`
           content:
             application/json:
               schema:
@@ -2864,7 +2915,7 @@ components:
 
     Collector:
       type: object
-      required: [id, path, status, name, version, settingsSchema, settings, secretsSet, schedule, discoveredAt, updatedAt]
+      required: [id, path, status, name, version, settingsSchema, settings, secretsSet, schedule, hidden, discoveredAt, updatedAt]
       properties:
         id:
           type: string
@@ -2909,6 +2960,9 @@ components:
           description: >-
             When the schedule next starts a run; absent without a schedule. It
             may lie a few seconds in the past while a due run is being started.
+        hidden:
+          type: boolean
+          description: Whether lookups leave out the collector's rows; see PUT /api/collectors/{id}/visibility
         discoveredAt:
           type: string
           format: date-time

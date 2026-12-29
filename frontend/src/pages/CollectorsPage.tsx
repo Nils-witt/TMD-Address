@@ -94,6 +94,21 @@ export default function CollectorsPage() {
     if (c.lastRun) void cancelRun(c.lastRun);
   };
 
+  const onToggleHidden = (c: Collector) =>
+    void act(async () => {
+      if (!c.hidden) {
+        const ok = await confirm({
+          title: `Hide the addresses of ${c.name || c.id}?`,
+          message:
+            'Searches, suggestions and reverse geocoding leave them out, for everyone. They stay stored and in sync, and you can show them again at any time.',
+          confirmLabel: 'Hide addresses',
+        });
+        if (!ok) return;
+      }
+      await api.updateCollectorVisibility(c.id, !c.hidden);
+      await invalidate('collectors');
+    });
+
   const onSaveSettings = async (id: string, input: CollectorSettingsInput) => {
     await api.updateCollectorSettings(id, input);
     await invalidate('collectors');
@@ -129,6 +144,7 @@ export default function CollectorsPage() {
         onCancel={onCancel}
         onSettings={(c) => show({ dialog: 'settings', collector: c })}
         onSchedule={(c) => show({ dialog: 'schedule', collector: c })}
+        onToggleHidden={onToggleHidden}
         onHistory={(c) => show({ dialog: 'history', collector: c })}
         onDelete={(c) => show({ dialog: 'delete', collector: c })}
       />

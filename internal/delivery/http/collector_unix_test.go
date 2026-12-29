@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -138,6 +139,39 @@ func TestCollectorAPI_ConfigureAndRun(t *testing.T) {
 	f.expect(http.MethodGet, "/api/collectors/demo/runs?limit=0", admin, "", http.StatusBadRequest, nil)
 	f.expect(http.MethodGet, "/api/collectors/nope", admin, "", http.StatusNotFound, nil)
 	f.expect(http.MethodGet, "/api/collectors/nope/runs", admin, "", http.StatusNotFound, nil)
+}
+
+func TestCollectorAPI_Visibility(t *testing.T) {
+	t.Parallel()
+
+	f := newCollectorAPIFixture(t)
+	f.expect(http.MethodPost, "/api/collectors/reload", f.adminJWT, "", http.StatusOK, nil)
+
+	const path = "/api/collectors/demo/visibility"
+
+	for _, hidden := range []bool{true, false} {
+		body := `{"hidden":` + strconv.FormatBool(hidden) + `}`
+
+		var view collectorView
+		f.expect(http.MethodPut, path, f.adminJWT, body, http.StatusOK, &view)
+
+		if view.ID != "demo" || view.Hidden != hidden {
+			t.Errorf("PUT %s = %+v", body, view)
+		}
+
+		f.expect(http.MethodGet, "/api/collectors/demo", f.adminJWT, "", http.StatusOK, &view)
+
+		if view.Hidden != hidden {
+			t.Errorf("hidden = %v after PUT %s", view.Hidden, body)
+		}
+	}
+
+	for _, body := range []string{`{}`, `{"hidden":null}`, `{"hidden":"yes"}`, `nope`} {
+		f.expect(http.MethodPut, path, f.adminJWT, body, http.StatusBadRequest, nil)
+	}
+
+	f.expect(http.MethodPut, path, f.userJWT, `{"hidden":true}`, http.StatusForbidden, nil)
+	f.expect(http.MethodPut, "/api/collectors/nope/visibility", f.adminJWT, `{"hidden":true}`, http.StatusNotFound, nil)
 }
 
 // configureDemo sets the demo collector's settings, checking that its secret

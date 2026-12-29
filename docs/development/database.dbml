@@ -97,6 +97,12 @@ Table collectors {
   Note: 'Collector executables found on disk, with their settings and schedule.'
 }
 
+Table hidden_collectors {
+  collector_id text [pk]
+
+  Note: 'The collectors whose rows lookups leave out. Apart from collectors, as the read-only caches get this table but not that one.'
+}
+
 Table collector_runs {
   id uuid [pk, default: `gen_random_uuid()`]
   collector_id text [not null]
@@ -233,6 +239,7 @@ Ref: geo_objects.collector_id > collectors.id [delete: set null]
 Ref: geo_objects.house_number_id > house_numbers.id [delete: set null]
 Ref: geo_objects.street_id > streets.id [delete: cascade]
 Ref: collector_runs.collector_id > collectors.id [delete: cascade]
+Ref: hidden_collectors.collector_id - collectors.id [delete: cascade]
 Ref: mcp_token_scopes.token_id > mcp_tokens.id [delete: cascade]
 
 TableGroup addresses {
@@ -243,6 +250,7 @@ TableGroup addresses {
 
 TableGroup collectors {
   collectors
+  hidden_collectors
   collector_runs
 }
 

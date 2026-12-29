@@ -349,6 +349,13 @@ export class ApiClient {
     });
   }
 
+  /** Hides the collector's rows from lookups for everyone, or shows them again. */
+  updateCollectorVisibility(id: string, hidden: boolean): Promise<Collector> {
+    return this.sendJsonForJson(`/api/collectors/${encodeURIComponent(id)}/visibility`, 'PUT', {
+      hidden,
+    });
+  }
+
   /** Only for missing or invalid collectors. Their rows become manual ones,
    * unless `deleteData` is set. */
   deleteCollector(id: string, deleteData: boolean): Promise<void> {

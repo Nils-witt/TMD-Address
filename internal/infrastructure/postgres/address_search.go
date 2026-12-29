@@ -35,19 +35,21 @@ func ParseAddressQuery(q string) domain.AddressQuery {
 
 // addressSearchQuery lists streets matching @street with their house
 // numbers, filtered to numbers starting with @number when it is not NULL.
-const addressSearchQuery = `
+var addressSearchQuery = `
 SELECT s.id AS street_id, h.id AS house_number_id, s.name AS street, h.number AS house_number,
        h.number_addition, h.postcode, s.city, s.district, s.country,
        COALESCE(h.latitude, s.latitude) AS latitude, COALESCE(h.longitude, s.longitude) AS longitude
 FROM streets s
-LEFT JOIN house_numbers h ON h.street_id = s.id
+LEFT JOIN house_numbers h ON h.street_id = s.id AND ` + notHidden("h") + `
 WHERE s.name ILIKE @street ESCAPE '\'
+  AND ` + streetNotHidden("s") + `
   AND (CAST(@number AS text) IS NULL OR CAST(h.number AS text) LIKE CAST(@number AS text) || '%')
 ORDER BY s.name, s.city, s.district, h.number NULLS FIRST, h.number_addition NULLS FIRST
 LIMIT @limit`
 
 // SearchAddresses returns up to limit addresses matching q, ordered by
-// street name, city, district and house number.
+// street name, city, district and house number, without those of hidden
+// collectors.
 func (st *HouseNumberStore) SearchAddresses(ctx context.Context, q domain.AddressQuery, limit int) ([]domain.AddressMatch, error) {
 	var number any
 	if q.Number != nil {

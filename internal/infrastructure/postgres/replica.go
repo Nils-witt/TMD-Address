@@ -22,7 +22,7 @@ const TableLogouts = "provider_logouts"
 // into Local.
 func ReplicaTables() replica.Tables {
 	return replica.Tables{
-		Replicated: []replica.Table{{Name: "streets"}, {Name: "house_numbers"}, {Name: "geo_objects"}, {Name: TableLogouts}},
+		Replicated: []replica.Table{{Name: "streets"}, {Name: "house_numbers"}, {Name: "geo_objects"}, {Name: "hidden_collectors"}, {Name: TableLogouts}},
 		Local: []string{
 			// The settings and the runs' logs may hold credentials of the
 			// sources. A cache runs no collectors.

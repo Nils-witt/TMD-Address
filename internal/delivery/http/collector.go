@@ -49,6 +49,7 @@ func registerCollectorRoutes(rg gin.IRouter, cfg CollectorConfig) {
 	get(admin, "/api/collectors/:id", handleGetCollector(cfg.Store))
 	admin.PUT("/api/collectors/:id/settings", handleUpdateCollectorSettings(cfg.Store))
 	admin.PUT("/api/collectors/:id/schedule", handleUpdateCollectorSchedule(cfg.Store))
+	admin.PUT("/api/collectors/:id/visibility", handleUpdateCollectorVisibility(cfg.Store))
 	admin.DELETE("/api/collectors/:id", handleDeleteCollector(cfg.Store))
 	admin.POST("/api/collectors/:id/runs", handleStartRun(cfg.Runner))
 	get(admin, "/api/collectors/:id/runs", handleListRuns(cfg.Store))
@@ -210,6 +211,24 @@ func handleUpdateCollectorSchedule(cs *postgres.CollectorStore) gin.HandlerFunc 
 			return
 		}
 
+		writeCollector(c, cs, col, err)
+	}
+}
+
+// visibilityInput is the body of PUT /api/collectors/{id}/visibility.
+type visibilityInput struct {
+	Hidden *bool `json:"hidden"`
+}
+
+func handleUpdateCollectorVisibility(cs *postgres.CollectorStore) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		var input visibilityInput
+		if err := json.NewDecoder(c.Request.Body).Decode(&input); err != nil || input.Hidden == nil {
+			writeError(c, http.StatusBadRequest, `body must be {"hidden": true} or {"hidden": false}`)
+			return
+		}
+
+		col, err := cs.SetHidden(c.Request.Context(), c.Param("id"), *input.Hidden)
 		writeCollector(c, cs, col, err)
 	}
 }
