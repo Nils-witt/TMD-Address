@@ -27,7 +27,8 @@ const MaxRunIssues = 1000
 // collectorColumns lists the columns of a Collector, for SELECT and
 // RETURNING.
 const collectorColumns = `id, path, status, error, name, version, description, settings_schema, settings,
-	schedule, scheduled_until, discovered_at, updated_at`
+	schedule, scheduled_until, discovered_at, updated_at,
+	EXISTS (SELECT 1 FROM hidden_collectors hc WHERE hc.collector_id = collectors.id) AS hidden`
 
 // CollectorStore reads and writes collectors, their runs, and syncs their
 // output.

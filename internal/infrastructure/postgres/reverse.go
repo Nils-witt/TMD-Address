@@ -54,17 +54,19 @@ type nearbyRow struct {
 // nearestQuery orders by <->, the straight-line distance between points on
 // the earth's surface, which ranks the same as the great-circle distance and
 // is served by house_numbers_earth_idx.
-const nearestQuery = `
+var nearestQuery = `
 SELECT h.id, h.street_id, h.number, h.number_addition, h.postcode, h.latitude, h.longitude,
        ` + streetSelect + `,
        earth_distance(ll_to_earth(h.latitude, h.longitude), ll_to_earth(@lat, @lon)) AS distance
 FROM house_numbers h
 JOIN streets s ON s.id = h.street_id
+WHERE ` + notHidden("h") + `
 ORDER BY ll_to_earth(h.latitude, h.longitude) <-> ll_to_earth(@lat, @lon)
 LIMIT @limit`
 
 // Nearest returns the limit house numbers closest to the point at lat and
-// lon, nearest first, each with its street.
+// lon, nearest first, each with its street, without those of hidden
+// collectors.
 func (st *HouseNumberStore) Nearest(ctx context.Context, lat, lon float64, limit int) ([]domain.NearbyHouseNumber, error) {
 	rows, err := queryAll[nearbyRow](ctx, st.db, nearestQuery, pgx.NamedArgs{"lat": lat, "lon": lon, argLimit: limit})
 	if err != nil {
@@ -142,7 +144,7 @@ func deref[T any](p *T) T {
 // nearestGeoObjectsQuery ranks like nearestQuery and is served by
 // geo_objects_earth_idx. A geo object's house number is on its own street, so
 // joining it adds no rows.
-const nearestGeoObjectsQuery = `
+var nearestGeoObjectsQuery = `
 SELECT g.id, g.name, g.group_name, g.street_id, g.house_number_id, g.latitude, g.longitude, g.external_id,
        h.number AS h_number, h.number_addition AS h_number_addition, h.postcode AS h_postcode,
        h.latitude AS h_latitude, h.longitude AS h_longitude,
@@ -151,11 +153,13 @@ SELECT g.id, g.name, g.group_name, g.street_id, g.house_number_id, g.latitude, g
 FROM geo_objects g
 JOIN streets s ON s.id = g.street_id
 LEFT JOIN house_numbers h ON h.id = g.house_number_id
+WHERE ` + notHidden("g") + `
 ORDER BY ll_to_earth(g.latitude, g.longitude) <-> ll_to_earth(@lat, @lon)
 LIMIT @limit`
 
 // Nearest returns the limit geo objects closest to the point at lat and lon,
-// nearest first, each with its street and house number.
+// nearest first, each with its street and house number, without those of
+// hidden collectors.
 func (st *GeoObjectStore) Nearest(ctx context.Context, lat, lon float64, limit int) ([]domain.NearbyGeoObject, error) {
 	rows, err := queryAll[nearbyGeoObjectRow](ctx, st.db, nearestGeoObjectsQuery, pgx.NamedArgs{"lat": lat, "lon": lon, argLimit: limit})
 	if err != nil {

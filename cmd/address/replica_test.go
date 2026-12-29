@@ -13,6 +13,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"nilswitt.dev/tmd-address/internal/config"
+	"nilswitt.dev/tmd-address/internal/domain"
+	"nilswitt.dev/tmd-address/internal/infrastructure/postgres"
 	"nilswitt.dev/tmd-address/internal/infrastructure/postgres/postgrestest"
 	"nilswitt.dev/tmd-kit/instance"
 	"nilswitt.dev/tmd-kit/replica"
@@ -154,6 +156,23 @@ func TestCache_FollowsTheCloud(t *testing.T) {
 	if n := count(`SELECT count(*) FROM collectors`); n != 0 {
 		t.Errorf("the cache has %d collectors with their settings", n)
 	}
+
+	// The cache must hide what the cloud hides, without having the collector.
+	lookup := func() int {
+		t.Helper()
+
+		found, err := postgres.NewSuggestStore(cacheDB).Streets(t.Context(), domain.SuggestQuery{Name: "Markt"})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return len(found)
+	}
+
+	exec(`INSERT INTO hidden_collectors VALUES ('osm')`)
+	eventually(t, "the street to be hidden", func() bool { return lookup() == 0 })
+	exec(`DELETE FROM hidden_collectors`)
+	eventually(t, "the street to be shown again", func() bool { return lookup() == 1 })
 
 	issued := time.Now().Add(-time.Minute)
 	if cacheLogouts.Revoked("s1", "", issued) {

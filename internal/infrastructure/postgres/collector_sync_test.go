@@ -15,6 +15,9 @@ import (
 	"nilswitt.dev/tmd-address/internal/domain/contract"
 )
 
+// syncDistrict is the district of a syncFixture's streets.
+const syncDistrict = "District"
+
 // syncFixture is a collector with its own city and patch of the globe, so
 // parallel tests neither match each other's streets nor find each other's
 // house numbers as the nearest.
@@ -63,7 +66,7 @@ func (f *syncFixture) addCollector(t *testing.T, id string) {
 // metres east of the fixture's point.
 func (f *syncFixture) addr(street string, number int, meters float64) contract.Address {
 	return contract.Address{
-		Street: street, District: "District", City: f.city, Country: "XX",
+		Street: street, District: syncDistrict, City: f.city, Country: "XX",
 		Number: number, Postcode: "11111", Latitude: new(f.lat), Longitude: new(f.lon + meters/50000),
 	}
 }
@@ -73,7 +76,7 @@ func (f *syncFixture) geo(group, name string, meters float64) contract.GeoObject
 }
 
 func (f *syncFixture) ref(street string, number *int) *contract.AddressRef {
-	return &contract.AddressRef{Street: street, District: "District", City: f.city, Country: "XX", Number: number}
+	return &contract.AddressRef{Street: street, District: syncDistrict, City: f.city, Country: "XX", Number: number}
 }
 
 func (f *syncFixture) syncAs(t *testing.T, collectorID string, out contract.Output) (domain.SyncStats, []domain.SyncIssue) {
@@ -219,7 +222,7 @@ func TestSync_ForeignStreetsAreConflicts(t *testing.T) {
 	f := newSyncFixture(t)
 
 	manual, err := NewStreetStore(f.db).Create(t.Context(), domain.Street{
-		Name: "Manual", District: "District", City: f.city, Country: "XX", Latitude: f.lat, Longitude: f.lon,
+		Name: "Manual", District: syncDistrict, City: f.city, Country: "XX", Latitude: f.lat, Longitude: f.lon,
 	})
 	if err != nil {
 		t.Fatal(err)

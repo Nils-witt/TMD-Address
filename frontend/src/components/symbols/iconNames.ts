@@ -22,6 +22,8 @@ export const ICON_NAMES = [
   'stop',
   'sync',
   'upload_file',
+  'visibility',
+  'visibility_off',
 ] as const satisfies readonly MaterialSymbol[];
 
 export type IconName = (typeof ICON_NAMES)[number];

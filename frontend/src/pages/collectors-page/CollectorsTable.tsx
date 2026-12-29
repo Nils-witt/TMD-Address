@@ -72,6 +72,7 @@ export default function CollectorsTable({
   onCancel,
   onSettings,
   onSchedule,
+  onToggleHidden,
   onHistory,
   onDelete,
 }: {
@@ -83,6 +84,7 @@ export default function CollectorsTable({
   onCancel: (c: Collector) => void;
   onSettings: (c: Collector) => void;
   onSchedule: (c: Collector) => void;
+  onToggleHidden: (c: Collector) => void;
   onHistory: (c: Collector) => void;
   onDelete: (c: Collector) => void;
 }) {
@@ -133,14 +135,21 @@ export default function CollectorsTable({
                     </Typography>
                   </TableCell>
                   <TableCell>
-                    <Tooltip title={c.error ?? ''}>
-                      <Chip
-                        size="small"
-                        variant="outlined"
-                        color={collectorStatusColor[c.status]}
-                        label={collectorStatusLabel[c.status]}
-                      />
-                    </Tooltip>
+                    <div className="collectors-table__status">
+                      <Tooltip title={c.error ?? ''}>
+                        <Chip
+                          size="small"
+                          variant="outlined"
+                          color={collectorStatusColor[c.status]}
+                          label={collectorStatusLabel[c.status]}
+                        />
+                      </Tooltip>
+                      {c.hidden && (
+                        <Tooltip title="Searches, suggestions and reverse geocoding leave out its addresses">
+                          <Chip size="small" variant="outlined" color="warning" label="Hidden" />
+                        </Tooltip>
+                      )}
+                    </div>
                   </TableCell>
                   <TableCell>{c.version}</TableCell>
                   <TableCell>
@@ -184,6 +193,14 @@ export default function CollectorsTable({
                     <Tooltip title="Schedule">
                       <IconButton size="small" onClick={() => onSchedule(c)}>
                         <SymbolIcon name="schedule" fontSize="small" />
+                      </IconButton>
+                    </Tooltip>
+                    <Tooltip title={c.hidden ? 'Show addresses' : 'Hide addresses'}>
+                      <IconButton size="small" onClick={() => onToggleHidden(c)}>
+                        <SymbolIcon
+                          name={c.hidden ? 'visibility_off' : 'visibility'}
+                          fontSize="small"
+                        />
                       </IconButton>
                     </Tooltip>
                     <Tooltip title="Runs">

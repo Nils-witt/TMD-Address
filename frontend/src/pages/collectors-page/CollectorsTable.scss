@@ -18,6 +18,12 @@
   gap: 8px;
 }
 
+.collectors-table__status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
 .collectors-table__schedule {
   font-family: monospace;
   white-space: nowrap;

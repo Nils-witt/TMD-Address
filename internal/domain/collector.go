@@ -48,8 +48,11 @@ type Collector struct {
 	// ScheduledUntil is when the schedule was last set or last started a run:
 	// the next run is due at the schedule's first time after it.
 	ScheduledUntil *time.Time `json:"-"`
-	DiscoveredAt   time.Time  `json:"discoveredAt"`
-	UpdatedAt      time.Time  `json:"updatedAt"`
+	// Hidden leaves the collector's rows out of searches, suggestions and
+	// reverse geocoding. They stay stored, and runs keep them current.
+	Hidden       bool      `json:"hidden"`
+	DiscoveredAt time.Time `json:"discoveredAt"`
+	UpdatedAt    time.Time `json:"updatedAt"`
 }
 
 // RunStatus is the state of a collector run.

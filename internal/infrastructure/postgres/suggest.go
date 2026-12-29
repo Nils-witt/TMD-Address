@@ -41,7 +41,7 @@ func trimmed(q domain.SuggestQuery) domain.SuggestQuery {
 
 // SuggestStore suggests addresses while an address form is typed into: the
 // matches whose name starts with the typed text come first, and every list
-// is bounded.
+// is bounded. The rows of hidden collectors are left out.
 type SuggestStore struct {
 	db *pgxpool.Pool
 }
@@ -67,10 +67,11 @@ func likeArgs(q domain.SuggestQuery, limit int) pgx.NamedArgs {
 	}
 }
 
-const suggestStreetsQuery = `
+var suggestStreetsQuery = `
 SELECT name, district, city, country, latitude, longitude
-FROM streets
+FROM streets s
 WHERE name ILIKE @contains
+  AND ` + streetNotHidden("s") + `
   AND (@city = '' OR city ILIKE @city)
   AND (@district = '' OR district ILIKE @district)
 ORDER BY name ILIKE @prefix DESC, lower(name), lower(city), lower(district), id
@@ -88,10 +89,11 @@ func (st *SuggestStore) Streets(ctx context.Context, q domain.SuggestQuery) ([]d
 	return queryAll[domain.StreetSuggestion](ctx, st.db, suggestStreetsQuery, likeArgs(q, MaxSuggestions))
 }
 
-const suggestCitiesQuery = `
+var suggestCitiesQuery = `
 SELECT city
-FROM streets
+FROM streets s
 WHERE city ILIKE @contains
+  AND ` + streetNotHidden("s") + `
 GROUP BY city
 ORDER BY city ILIKE @prefix DESC, lower(city), city
 LIMIT @limit`
@@ -102,10 +104,11 @@ func (st *SuggestStore) Cities(ctx context.Context, q domain.SuggestQuery) ([]st
 	return queryColumn[string](ctx, st.db, suggestCitiesQuery, likeArgs(trimmed(q), MaxSuggestions))
 }
 
-const suggestDistrictsQuery = `
+var suggestDistrictsQuery = `
 SELECT district AS name, city
-FROM streets
+FROM streets s
 WHERE district ILIKE @contains
+  AND ` + streetNotHidden("s") + `
   AND (@city = '' OR city ILIKE @city)
 GROUP BY district, city
 ORDER BY district ILIKE @prefix DESC, lower(district), lower(city), district, city
@@ -122,17 +125,19 @@ func (st *SuggestStore) Districts(ctx context.Context, q domain.SuggestQuery) ([
 // "Alte Hauptstraße"). The same name can be a street in several districts or
 // cities; the numbers of the first few are suggested together, as the form
 // may not say which one yet.
-const suggestHouseNumbersQuery = `
+var suggestHouseNumbersQuery = `
 SELECT h.number, h.number_addition, h.postcode, h.latitude, h.longitude
 FROM house_numbers h
 JOIN (
-  SELECT id FROM streets
+  SELECT id FROM streets c
   WHERE name ILIKE @street
+    AND ` + streetNotHidden("c") + `
     AND (@city = '' OR city ILIKE @city)
     AND (@district = '' OR district ILIKE @district)
   ORDER BY id
   LIMIT @streets
 ) s ON s.id = h.street_id
+WHERE ` + notHidden("h") + `
 ORDER BY h.number, lower(btrim(coalesce(h.number_addition, ''))), s.id, h.id`
 
 // houseNumberRow is one row of suggestHouseNumbersQuery.
@@ -192,7 +197,7 @@ func (st *SuggestStore) HouseNumbers(ctx context.Context, q domain.SuggestQuery)
 	return out, nil
 }
 
-const suggestGeoObjectsQuery = `
+var suggestGeoObjectsQuery = `
 SELECT g.name, g.group_name, g.latitude, g.longitude,
        s.name AS street, s.district, s.city, s.country,
        h.number AS h_number, h.number_addition AS h_number_addition, h.postcode AS h_postcode
@@ -200,6 +205,7 @@ FROM geo_objects g
 JOIN streets s ON s.id = g.street_id
 LEFT JOIN house_numbers h ON h.id = g.house_number_id
 WHERE g.name ILIKE @contains
+  AND ` + notHidden("g") + `
   AND (@city = '' OR s.city ILIKE @city)
   AND (@district = '' OR s.district ILIKE @district)
 ORDER BY g.name ILIKE @prefix DESC, lower(g.name), lower(s.city), g.id
