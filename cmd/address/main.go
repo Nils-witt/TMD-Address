@@ -22,6 +22,7 @@ import (
 	"nilswitt.dev/tmd-address/internal/infrastructure/collectorexec"
 	"nilswitt.dev/tmd-address/internal/infrastructure/postgres"
 	collectors "nilswitt.dev/tmd-address/internal/usecase/collectors"
+	kitauth "nilswitt.dev/tmd-kit/auth"
 	"nilswitt.dev/tmd-kit/buildinfo"
 	"nilswitt.dev/tmd-kit/configlog"
 	"nilswitt.dev/tmd-kit/health"
@@ -177,6 +178,8 @@ func run(cfg *config.Config) error {
 			Status:             health.NewStatus(build, host).With("replica", node.StatusFields),
 			Logouts:            logouts,
 			Revocations:        logouts,
+			TokenLimits:        cfg.Tokens,
+			AuthFailures:       kitauth.NewFailureLimiter(cfg.AuthFailures, cfg.ProxyAuth.TrustedProxies.ClientAddr),
 			Replica:            node.Handler(),
 			ReadOnly:           node.ReadOnly(),
 		},

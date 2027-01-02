@@ -6,7 +6,7 @@ The JSON API is described in [`openapi.yaml`](https://github.com/Nils-witt/TMD-A
 
 Send `Authorization: Bearer <token>`, with an access token of the OpenID Connect provider or an API token (`tmd_address_api_…`). Who may do what is in [OpenID Connect provider](../external/oidc-provider.md#who-may-do-what).
 
-API tokens come from tmd-kit, the same as in the other TMD services. Create your own on the **API tokens** page (`/api/tokens`); a token acts with your access and is shown only once. The tokens of a user the API's directory sync disables are revoked (with `AMQP_URL`). Admins issue tokens for service accounts ([Service accounts and tokens](../runtime/tokens.md)).
+API tokens come from tmd-kit, the same as in the other TMD services. Create your own on the **API tokens** page (`/api/tokens`); a token acts with your access and is shown only once. Issuing one needs a sign-in at the provider within `TOKEN_LOGIN_MAX_AGE` (15 minutes), so a stolen access token is not enough: otherwise the answer is 403 with the type `urn:universam:problem:login-required`, and the client signs in again with `prompt=login`. A token is valid for `TOKEN_MAX_LIFETIME` (a year) at most, which is also what one without an `expires_at` gets; a later one is a 400. The lists say what applies in `max_lifetime_seconds` (null: no limit) and `login_required`. The tokens of a user the API's directory sync disables are revoked (with `AMQP_URL`). Admins issue tokens for service accounts ([Service accounts and tokens](../runtime/tokens.md)).
 
 ## Endpoints
 

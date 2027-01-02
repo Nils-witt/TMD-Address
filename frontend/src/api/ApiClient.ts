@@ -9,7 +9,7 @@
 // AuthProvider; the client only reads it through the options below.
 
 import type {
-  APIToken,
+  APITokenList,
   APITokenInput,
   Collector,
   CollectorRun,
@@ -321,9 +321,8 @@ export class ApiClient {
 
   // ---- API tokens --------------------------------------------------------
 
-  async listAPITokens(): Promise<APIToken[]> {
-    const { tokens } = await this.getJson<{ tokens: APIToken[] }>('/api/tokens');
-    return tokens;
+  listAPITokens(): Promise<APITokenList> {
+    return this.getJson('/api/tokens');
   }
 
   /** The returned secret can't be fetched again. */

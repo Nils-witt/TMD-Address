@@ -1,11 +1,16 @@
 import { useApi } from './useApi';
 import { queryKeys } from '../api/queryKeys';
 import { useApiQuery } from './useApiQuery';
-import type { APIToken } from '../api/types';
+import type { APITokenList } from '../api/types';
 
-const NO_API_TOKENS: APIToken[] = [];
+const NO_API_TOKENS: APITokenList = {
+  tokens: [],
+  max_lifetime_seconds: null,
+  login_required: false,
+};
 
-/** The signed-in user's API tokens, newest first. */
+/** The signed-in user's API tokens, newest first, and what applies to a new
+ * one. */
 export function useAPITokens() {
   const api = useApi();
   return useApiQuery(

@@ -10,6 +10,7 @@ import (
 	"github.com/klauspost/compress/gzhttp"
 
 	"nilswitt.dev/tmd-address/internal/infrastructure/postgres"
+	kitauth "nilswitt.dev/tmd-kit/auth"
 	"nilswitt.dev/tmd-kit/buildinfo"
 	"nilswitt.dev/tmd-kit/health"
 	"nilswitt.dev/tmd-kit/instance"
@@ -59,6 +60,11 @@ type Config struct {
 	// Logouts verifies and applies the provider's back-channel logout tokens at
 	// POST /auth/backchannel-logout; nil leaves the route out.
 	Logouts LogoutReceiver
+	// TokenLimits limits the static tokens users issue.
+	TokenLimits tokenhttp.Config
+	// AuthFailures limits the credentials each client address can try; nil
+	// does not.
+	AuthFailures *kitauth.FailureLimiter
 	// Revocations refuses the OIDC tokens a back-channel logout revoked;
 	// nil refuses none.
 	Revocations TokenRevocations
@@ -121,7 +127,7 @@ func NewHandler(
 
 	authed := engine.Group("",
 		certificateMiddleware(cfg.Certificates, cfg.CertificateMatch, cfg.Users),
-		authMiddleware(cfg.OIDC, tokenAuth, cfg.Revocations),
+		cfg.AuthFailures.Wrap(authMiddleware(cfg.OIDC, tokenAuth, cfg.Revocations)),
 		recordSignIns(cfg.Users),
 		requireReadAccess,
 	)
@@ -135,7 +141,7 @@ func NewHandler(
 	registerBulkRoutes(authed, bulk)
 
 	if apiTokens != nil {
-		tokenhttp.Register(authed, tokenhttp.Options{APITokens: apiTokens, AdminGroup: cfg.AdminGroup})
+		tokenhttp.Register(authed, tokenhttp.Options{Config: cfg.TokenLimits, APITokens: apiTokens, AdminGroup: cfg.AdminGroup})
 	}
 
 	if cfg.Suggest != nil {
