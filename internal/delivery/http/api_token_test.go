@@ -8,11 +8,13 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
 	"nilswitt.dev/tmd-address/internal/infrastructure/postgres"
 	"nilswitt.dev/tmd-kit/tokens/apitoken"
+	"nilswitt.dev/tmd-kit/tokens/tokenhttp"
 )
 
 // TestAPITokenFlow creates an API token as an OIDC user, uses it, and revokes
@@ -39,13 +41,16 @@ func TestAPITokenFlow(t *testing.T) {
 
 	provider, oidc := newTestOIDC(t)
 
-	handler := NewHandler(Config{OIDC: oidc, AdminGroup: adminGroup}, postgres.NewStreetStore(db), nil, nil, nil, apitoken.New(db, "address", nil))
+	limits := tokenhttp.Config{MaxLifetime: 24 * time.Hour, LoginMaxAge: 15 * time.Minute}
+	handler := NewHandler(Config{OIDC: oidc, AdminGroup: adminGroup, TokenLimits: limits}, postgres.NewStreetStore(db), nil, nil, nil, apitoken.New(db, "address", nil))
 
 	claims := provider.Claims()
 	claims[subClaim] = "flow-" + uuid.NewString()
 	userJWT := provider.Token(t, claims)
 	claims[groupsClaim] = []string{adminGroup}
 	adminJWT := provider.Token(t, claims)
+	claims["auth_time"] = time.Now().Add(-time.Hour).Unix()
+	oldJWT := provider.Token(t, claims)
 
 	do := func(method, path, bearer, body string) *httptest.ResponseRecorder {
 		t.Helper()
@@ -72,7 +77,14 @@ func TestAPITokenFlow(t *testing.T) {
 		}
 	}
 
-	rec := do(http.MethodPost, "/api/tokens", userJWT, `{"name":"flow test"}`)
+	rec := do(http.MethodPost, "/api/tokens", oldJWT, `{"name":"x"}`)
+	expect(rec, http.StatusForbidden, "create long after the sign-in")
+
+	if !strings.Contains(rec.Body.String(), tokenhttp.ProblemLoginRequired) {
+		t.Errorf("old sign-in: body %s, want the type %s", rec.Body, tokenhttp.ProblemLoginRequired)
+	}
+
+	rec = do(http.MethodPost, "/api/tokens", userJWT, `{"name":"flow test"}`)
 	expect(rec, http.StatusCreated, "create")
 
 	var created struct {

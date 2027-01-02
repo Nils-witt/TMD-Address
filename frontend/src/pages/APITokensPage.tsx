@@ -13,7 +13,7 @@ export default function APITokensPage() {
   const api = useApi();
   const confirm = useConfirm();
   const invalidate = useInvalidate();
-  const { data: tokens, error: loadError, loading } = useAPITokens();
+  const { data: list, error: loadError, loading } = useAPITokens();
 
   const [dialogOpen, setDialogOpen] = useState(false);
   // Bumped on each opening, so the dialog remounts with an empty form.
@@ -26,9 +26,12 @@ export default function APITokensPage() {
   };
 
   const onCreate = async (input: APITokenInput) => {
-    const created = await api.createAPIToken(input);
-    await invalidate('apiTokens');
-    return created;
+    try {
+      return await api.createAPIToken(input);
+    } finally {
+      // Also after a refusal: the sign-in may have become too old meanwhile.
+      await invalidate('apiTokens');
+    }
   };
 
   const onRevoke = async (token: APIToken) => {
@@ -52,7 +55,7 @@ export default function APITokensPage() {
     <>
       <ErrorBanner message={error ?? loadError} />
       <APITokensTable
-        tokens={tokens}
+        tokens={list.tokens}
         loading={loading}
         onCreate={openDialog}
         onRevoke={(token) => void onRevoke(token)}
@@ -60,6 +63,8 @@ export default function APITokensPage() {
       <APITokenDialog
         key={dialogKey}
         open={dialogOpen}
+        maxLifetimeSeconds={list.max_lifetime_seconds}
+        loginRequired={list.login_required}
         onClose={() => setDialogOpen(false)}
         onCreate={onCreate}
       />

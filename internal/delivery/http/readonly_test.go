@@ -56,6 +56,7 @@ func readOnlyTestHandler(t *testing.T, certificates proxyauth.Authenticator, use
 
 	iss.sign = func(issuer string, key *rsa.PrivateKey, aud string) string {
 		return signTestToken(t, key, map[string]any{
+			"azp": aud, "scope": "openid", "iat": time.Now().Unix(),
 			issClaim: issuer, audClaim: aud, subClaim: testSubject, expClaim: time.Now().Add(time.Hour).Unix(),
 		})
 	}

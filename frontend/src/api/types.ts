@@ -96,7 +96,7 @@ export interface GeoObjectFilter {
  * service, hence snake_case. */
 export interface APITokenInput {
   name: string;
-  /** RFC 3339; null for a token that never expires. */
+  /** RFC 3339; null for as long as the server allows. */
   expires_at: string | null;
 }
 
@@ -109,6 +109,15 @@ export interface APIToken {
   expires_at: string | null;
   /** Approximate: recorded at most once a minute. */
   last_used_at: string | null;
+}
+
+/** GET /api/tokens: the caller's tokens, and what applies to a new one. */
+export interface APITokenList {
+  tokens: APIToken[];
+  /** How long a new token may be valid; null without a limit. */
+  max_lifetime_seconds: number | null;
+  /** The sign-in at the provider is too long ago to create a token. */
+  login_required: boolean;
 }
 
 /** POST /api/tokens: the only response that carries the secret. */

@@ -82,3 +82,12 @@ API tokens now come from tmd-kit, like those of the other TMD services:
   earlier is ignored.
 - The icons are Material Symbols (outlined), like the SPA's, instead of MUI's filled icons.
 - Dates and times are shown in the browser's locale.
+
+## Stricter tokens (after v2.0.3)
+
+- **Access tokens must carry `scope` and `azp`** (or `client_id`), which tells them apart from ID tokens. **With Authentik this needs 2025.10 or later: older versions send no `scope`, and nobody could sign in.** Update Authentik first. The log names the reason once: "a token the OpenID provider signed is refused".
+- Access tokens without `iat`, or valid for longer than `OIDC_MAX_TOKEN_LIFETIME` (24 hours), are refused too. Shorten the provider's access tokens rather than raising it.
+- `OIDC_LOGOUT_RETENTION` is 48 hours instead of 24, and the server does not start unless it is at least 5 minutes longer than `OIDC_MAX_TOKEN_LIFETIME`. Remove a `24h` you set. Keep it longer than the API's `OFFLINE_PASS_TTL` too.
+- Issuing API tokens needs a sign-in at the provider within the last 15 minutes (`TOKEN_LOGIN_MAX_AGE`); otherwise the answer is 403 (`urn:universam:problem:login-required`). Scripts that issue tokens with a renewed access token stop working. If the provider sends no `auth_time`, set it to `0`.
+- New tokens are valid for a year at most (`TOKEN_MAX_LIFETIME`), also without an `expires_at`. Tokens issued before keep their expiry, also if they have none: revoke those you don't need.
+- An address whose requests carry more than 60 different rejected credentials in a minute gets 429 (`RATE_LIMIT_AUTH_FAILURES_PER_MINUTE`).

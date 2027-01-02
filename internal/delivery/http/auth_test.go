@@ -9,6 +9,7 @@ import (
 	"encoding/pem"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"testing"
 	"time"
 
@@ -201,5 +202,40 @@ func TestPrincipalKit(t *testing.T) {
 				t.Errorf("kit() = %+v, want token %q expiring %v", kp, token.ID, expires)
 			}
 		})
+	}
+}
+
+func TestAuthFailuresLimited(t *testing.T) {
+	t.Parallel()
+
+	provider, oidc := newTestOIDC(t)
+	handler := NewHandler(Config{
+		OIDC: oidc,
+		AuthFailures: kitauth.NewFailureLimiter(kitauth.FailureConfig{PerMinute: 2}, func(*http.Request) (netip.Addr, bool) {
+			return netip.MustParseAddr("203.0.113.7"), true
+		}),
+	}, nil, nil, nil, nil, nil)
+
+	valid := provider.Token(t, accessClaims(provider))
+
+	for _, tt := range []struct {
+		name, token string
+		want        int
+	}{
+		{"valid", valid, http.StatusOK},
+		{"first guess", "guess-1", http.StatusUnauthorized},
+		{"second guess", "guess-2", http.StatusUnauthorized},
+		{"third guess", "guess-3", http.StatusTooManyRequests},
+		{"valid again", valid, http.StatusOK},
+	} {
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/me", nil)
+		req.Header.Set("Authorization", "Bearer "+tt.token)
+
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+
+		if rec.Code != tt.want {
+			t.Errorf("%s: status = %d, want %d (body %s)", tt.name, rec.Code, tt.want, rec.Body)
+		}
 	}
 }

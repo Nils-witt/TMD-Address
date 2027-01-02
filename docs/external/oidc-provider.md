@@ -5,6 +5,8 @@ Register `OIDC_CLIENT_ID` as a **public** client (no secret) for the authorizati
 - redirect URI `<base URL>/ui/callback`, post-logout redirect URI `<base URL>/ui/login`;
 - the scopes in `OIDC_SCOPES` (default `openid profile email offline_access`); `offline_access` gets the refresh token the UI renews its access token with, without it the UI signs out when the access token expires;
 - access tokens that are JWTs with `OIDC_AUDIENCE` (default: the client ID) in `aud`, carrying the groups claim (`OIDC_GROUPS_CLAIM`) for `ADMIN_GROUP`;
+- the claims `scope` and `azp` (or `client_id`) in them, which tell them apart from ID tokens: Authentik sends `scope` since 2025.10;
+- a lifetime of at most `OIDC_MAX_TOKEN_LIFETIME` (24 hours), and `auth_time` in them, which issuing API tokens asks for (`TOKEN_LOGIN_MAX_AGE`);
 - optionally the back-channel logout URL `<base URL>/auth/backchannel-logout`; its logout tokens carry `OIDC_LOGOUT_AUDIENCE`.
 
 ## Who may do what

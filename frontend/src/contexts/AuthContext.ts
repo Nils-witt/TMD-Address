@@ -20,8 +20,10 @@ export interface AuthState {
    * `logout`. */
   sessionMessage: string | null;
   /** Sends the browser to the OpenID provider; after signing in the user
-   * comes back to `from` (an app path) via the callback route. */
-  login: (from?: string | null) => Promise<void>;
+   * comes back to `from` (an app path) via the callback route. With `fresh`
+   * the provider asks for the credentials even if its own session is still
+   * good: what the server wants to have seen recently to issue a token. */
+  login: (from?: string | null, fresh?: boolean) => Promise<void>;
   /** Finishes the sign-in on the callback route; resolves the app path the
    * user started from. */
   completeLogin: () => Promise<string | null>;

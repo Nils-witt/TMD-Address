@@ -12,11 +12,13 @@ import {
 import type { APITokenInput, CreatedAPIToken } from '../../api/types';
 import ErrorBanner from '../../components/ErrorBanner';
 import Modal from '../../components/Modal';
+import SsoRequiredNotice from '../../components/SsoRequiredNotice';
 import { errorMessage } from '../../lib/errors';
+import { allowedLifetimes, fmtMaxLifetime } from '../../lib/tokenLifetime';
 import './APITokenDialog.scss';
 import SymbolIcon from '@/components/symbols/SymbolIcon';
 
-/** Expiry choices in days; 0 means the token never expires. */
+/** Expiry choices in days; 0 means as long as the server allows. */
 const EXPIRY_DAYS = [30, 90, 365, 0] as const;
 const DEFAULT_EXPIRY_DAYS = 90;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -26,14 +28,20 @@ function expiresAt(days: number): string | null {
 }
 
 function TokenForm({
+  maxLifetimeSeconds,
   onClose,
   onSubmit,
 }: {
+  maxLifetimeSeconds: number | null;
   onClose: () => void;
   onSubmit: (input: APITokenInput) => Promise<void>;
 }) {
   const [name, setName] = useState('');
   const [expiryDays, setExpiryDays] = useState<number>(DEFAULT_EXPIRY_DAYS);
+  const choices = allowedLifetimes<number>(EXPIRY_DAYS, maxLifetimeSeconds);
+  const selectedDays = choices.includes(expiryDays) ? expiryDays : 0;
+  const longest =
+    maxLifetimeSeconds === null ? 'Never' : `${fmtMaxLifetime(maxLifetimeSeconds)} (maximum)`;
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -42,7 +50,7 @@ function TokenForm({
     setError(null);
     setSubmitting(true);
     try {
-      await onSubmit({ name: name.trim(), expires_at: expiresAt(expiryDays) });
+      await onSubmit({ name: name.trim(), expires_at: expiresAt(selectedDays) });
     } catch (err) {
       setError(errorMessage(err));
       setSubmitting(false);
@@ -66,12 +74,12 @@ function TokenForm({
         select
         label="Expiration"
         size="small"
-        value={expiryDays}
+        value={selectedDays}
         onChange={(e) => setExpiryDays(Number(e.target.value))}
       >
-        {EXPIRY_DAYS.map((days) => (
+        {choices.map((days) => (
           <MenuItem key={days} value={days}>
-            {days ? `${days} days` : 'Never'}
+            {days ? `${days} days` : longest}
           </MenuItem>
         ))}
       </TextField>
@@ -141,10 +149,15 @@ function CreatedToken({ token, onClose }: { token: CreatedAPIToken; onClose: () 
  * while a closing dialog keeps showing what it showed. */
 export default function APITokenDialog({
   open,
+  maxLifetimeSeconds,
+  loginRequired,
   onClose,
   onCreate,
 }: {
   open: boolean;
+  maxLifetimeSeconds: number | null;
+  /** The server wants a more recent sign-in before it creates a token. */
+  loginRequired: boolean;
   onClose: () => void;
   onCreate: (input: APITokenInput) => Promise<CreatedAPIToken>;
 }) {
@@ -154,8 +167,11 @@ export default function APITokenDialog({
     <Modal open={open} title={created ? 'Token created' : 'New API token'} onClose={onClose}>
       {created ? (
         <CreatedToken token={created} onClose={onClose} />
+      ) : loginRequired ? (
+        <SsoRequiredNotice reason="recent" />
       ) : (
         <TokenForm
+          maxLifetimeSeconds={maxLifetimeSeconds}
           onClose={onClose}
           onSubmit={async (input) => setCreated(await onCreate(input))}
         />
